@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#071b27">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="description" content="Explore a floating outpost, hunt an armored croc, and cook up a meal for the crew.">
+  <meta name="description" content="Rebuild a floating ocean outpost, lead a two-hero raft squad against an armored croc, and cook for your crew.">
   <title>Flooded City</title>
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
-  <link rel="preload" href="assets/outpost.webp" as="image">
+  <link rel="preload" href="assets/outpost-clean.webp" as="image">
   <link rel="stylesheet" href="game.css">
   <script src="battle.js" defer></script>
   <script src="game.js" defer></script>
@@ -17,13 +17,21 @@
   <svg class="definitions" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="m13 5-7 7 7 7M6 12h13"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.8" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol>
     <symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
     <symbol id="i-mute" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM16 9l5 6m0-6-5 6"/></symbol>
-    <symbol id="i-target" viewBox="0 0 48 48"><circle cx="24" cy="24" r="16"/><path d="M24 2v12m0 20v12M2 24h12m20 0h12"/></symbol>
-    <symbol id="i-sail" viewBox="0 0 24 24"><path d="M12 3v13m1-12 7 10h-7M10 6l-6 8h6m-7 4h18l-3 3H6z"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2.2"/></symbol>
+    <symbol id="i-build" viewBox="0 0 24 24"><path d="m14.5 6.5 3 3L7 20H4v-3L14.5 6.5Z"/><path d="m12.5 8.5 3 3M16 4l4 4"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 7h12l1 13H5L6 7Z"/><path d="M9 7V5a3 3 0 0 1 6 0v2M9 12h6"/></symbol>
+    <symbol id="i-crew" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="16.5" cy="9.5" r="2.2"/><path d="M16 14a4.5 4.5 0 0 1 5 4.5"/></symbol>
+    <symbol id="i-hunt" viewBox="0 0 24 24"><path d="m4 20 13-13m-3 0 6-3-3 6"/><path d="m6 6 12 12"/><circle cx="12" cy="12" r="9" stroke-dasharray="3 3" opacity=".55"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z"/></symbol>
     <symbol id="i-harpoon" viewBox="0 0 24 24"><path d="m5 19 12-12m-3 0 6-3-3 6M2 22l6-6m12-5v-7h-7"/></symbol>
     <symbol id="i-pan" viewBox="0 0 24 24"><path d="M21 12a7 5 0 1 1-14 0 7 5 0 0 1 14 0ZM8 15l-5 5m9-8h4"/></symbol>
-    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2"/></symbol>
+    <symbol id="i-scroll" viewBox="0 0 24 24"><path d="M7 4h11a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1Z"/><path d="M8 9h8M8 13h6M8 17h4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+    <symbol id="i-sail" viewBox="0 0 24 24"><path d="M12 3v13m1-12 7 10h-7M10 6l-6 8h6m-7 4h18l-3 3H6z"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
     <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 2.8 6.8 7.2.7-5.5 4.7 1.7 7-6.2-3.7-6.2 3.7 1.7-7L2 9.5l7.2-.7Z"/></symbol>
     <symbol id="croc-fillet" viewBox="0 0 120 65">
@@ -33,6 +41,7 @@
       <path d="m38 25 11 15m6-20 12 17m7-18 11 14" fill="none" stroke="#613620" stroke-opacity=".68" stroke-width="3.5" stroke-linecap="round"/>
     </symbol>
   </svg>
+
   <template id="cooking-art">
     <span class="skillet-art" aria-hidden="true">
       <img class="skillet-iron" src="assets/skillet.svg" alt="">
@@ -54,76 +63,190 @@
         <path d="m38 31 6-3m16 12 6 3m9-17 6-2m22 10 6 3m14 4 6-2" fill="none" stroke="#fff0b3" stroke-width="4" stroke-linecap="round"/>
       </svg>
       <span class="oil"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-      <span class="dish">
-        <span class="plate"></span>
-        <img class="plated-burger" src="assets/burger.svg" alt="">
-      </span>
+      <span class="dish"><span class="plate"></span><img class="plated-burger" src="assets/burger.svg" alt=""></span>
       <span class="skillet-steam"><i></i><i></i><i></i><i></i></span>
       <span class="dish-glint"></span>
     </span>
   </template>
+
   <main class="shell" aria-label="Flooded City">
     <div class="phone">
       <div class="viewport">
         <div class="stage" id="stage" data-scene="outpost">
           <section class="scene outpost" id="outpost" aria-label="Outpost">
-            <img class="world" src="assets/outpost.webp" alt="" draggable="false" fetchpriority="high">
+            <img class="world" id="world-img" src="assets/outpost-clean.webp" alt="" draggable="false" fetchpriority="high">
             <h1 class="sr-only">Outpost</h1>
-            <button class="hotspot portrait" type="button" data-action="profile" aria-label="Capt. Maya"></button>
-            <ul class="resources" aria-label="Resources">
-              <li><img src="assets/item-wood.webp" alt=""><span>Wood<strong>42</strong></span></li>
-              <li><img src="assets/item-produce.webp" alt=""><span>Produce<strong data-produce>18</strong></span></li>
-              <li><img src="assets/item-water.webp" alt=""><span>Water<strong>35</strong></span></li>
-              <li><img src="assets/item-coins.webp" alt=""><span>Coins<strong data-coins>120</strong></span></li>
-            </ul>
-            <button class="hotspot quest" type="button" data-action="quests" aria-label="Quests"></button>
-            <div class="utilities" aria-label="Outpost utilities">
-              <button class="hotspot settings" type="button" data-action="settings" aria-label="Settings"></button>
-              <button class="hotspot gift" type="button" data-action="gift" aria-label="Gift"></button>
-              <button class="hotspot mail" type="button" data-action="mail" aria-label="Mail"></button>
-              <button class="hotspot daily" type="button" data-action="daily" aria-label="Daily"></button>
-            </div>
-            <button class="hotspot kitchen" type="button" data-action="kitchen" aria-label="Camp Kitchen">
-              <span class="kitchen-name">Camp Kitchen</span>
-              <span class="stock"><img src="assets/meat.svg" alt="">Croc Meat: <b data-meat>0</b></span>
-            </button>
-            <button class="hotspot dock" type="button" data-action="dock" aria-label="Dock"></button>
-            <nav class="outpost-nav" aria-label="Outpost navigation">
-              <button class="hotspot nav-tile" type="button" data-action="map"><span>Map</span></button>
-              <button class="hotspot nav-tile" type="button" data-action="build"><span>Build</span></button>
-              <button class="hotspot nav-tile" type="button" data-action="bag"><span>Bag</span></button>
-              <button class="hotspot nav-tile" type="button" data-action="crew"><span>Crew</span></button>
-              <button class="hotspot nav-tile hunt-tile" type="button" data-action="hunt">
-                <span class="hunt-cover" aria-hidden="true">
-                  <svg class="hunt-target"><use href="#i-target"/></svg>
-                  <img class="hunt-croc" src="assets/hunt-croc.webp" alt="">
-                  <img class="hunt-meat" src="assets/meat.svg" alt="">
-                </span>
-                <span>Hunt</span>
-              </button>
-            </nav>
-          </section>
 
-          <section class="scene battle" id="battle" aria-label="Harpoon Hunt" hidden>
-            <canvas id="water" width="864" height="1536" aria-hidden="true"></canvas>
-            <header class="battle-hud">
-              <button class="round back" type="button" data-action="leave" aria-label="Leave hunt"><svg class="icon"><use href="#i-back"/></svg></button>
-              <div class="battle-title">Harpoon Hunt</div>
-              <button class="round sound" type="button" data-action="sound" aria-label="Unmute sound" aria-pressed="false"><svg class="icon"><use id="battle-sound" href="#i-mute"/></svg></button>
-              <div class="boss-panel">
-                <div class="boss-caption"><span>Armored Croc</span><span class="boss-value" id="boss-value">165 / 165</span></div>
-                <div class="boss-track" id="boss-track" role="progressbar" aria-label="Armored Croc health" aria-valuemin="0" aria-valuemax="165" aria-valuenow="165">
-                  <div class="boss-tail"></div><div class="boss-fill"></div>
+            <!-- 顶栏 HUD -->
+            <header class="top-hud">
+              <div class="top-row">
+                <button class="camp-chip" type="button" data-action="profile" aria-label="Camp profile">
+                  <img src="assets/maya-avatar.webp" alt="Capt. Maya">
+                  <span>
+                    <strong id="camp-level-label">Camp Lv.1</strong>
+                    <small id="camp-pop-label">Crew 2/4</small>
+                  </span>
+                </button>
+                <div class="top-actions">
+                  <button class="hud-circle mail-shortcut" id="mail-shortcut" type="button" data-action="mail" aria-label="Unread mail">
+                    <svg class="icon"><use href="#i-mail"/></svg>
+                    <span class="badge-dot" aria-hidden="true">1</span>
+                  </button>
+                  <button class="hud-circle" type="button" data-action="more" aria-label="More options">
+                    <svg class="icon"><use href="#i-more"/></svg>
+                  </button>
                 </div>
               </div>
-              <div class="battle-stock" id="battle-stock"><img src="assets/meat.svg" alt=""> <span>Croc Meat</span> <b data-meat>0</b></div>
+              <button class="resources" type="button" data-action="bag" aria-label="Resources and Cargo Bag">
+                <span><img src="assets/item-wood.webp" alt=""><span>Wood</span><strong data-wood>42</strong></span>
+                <span><img src="assets/item-produce.webp" alt=""><span>Produce</span><strong data-produce>18</strong></span>
+                <span><img src="assets/item-water.webp" alt=""><span>Water</span><strong data-water>35</strong></span>
+                <span><img src="assets/item-coins.webp" alt=""><span>Coins</span><strong data-coins>120</strong></span>
+              </button>
             </header>
-            <button class="battle-target" id="battle-target" type="button" aria-label="Aim and fire harpoon"></button>
+
+            <!-- 6个独立DOM建筑热区 + 悬浮名牌与状态 -->
+            <button class="bldg bldg-deck" id="bldg-deck" type="button" data-action="project" aria-label="East Deck">
+              <span class="bldg-plate">
+                <strong id="deck-title">East Deck</strong>
+                <em class="bldg-status warm" id="deck-status">Repair Site</em>
+              </span>
+            </button>
+
+            <button class="bldg bldg-ruins" type="button" data-action="ruins" aria-label="North Ruins">
+              <span class="bldg-plate">
+                <strong>North Ruins</strong>
+                <em class="bldg-status muted">Camp Lv.3</em>
+              </span>
+            </button>
+
+            <button class="bldg bldg-workshop" type="button" data-action="workshop" aria-label="Workshop">
+              <span class="bldg-plate">
+                <strong>Workshop · Lv.1</strong>
+                <em class="bldg-status" id="ws-status">Idle</em>
+              </span>
+            </button>
+
+            <button class="bldg bldg-purifier" id="bldg-purifier" type="button" data-action="purifier" aria-label="Water Purifier">
+              <span class="bldg-plate">
+                <strong>Purifier · Lv.1</strong>
+                <em class="bldg-status teal" id="purifier-status">+4 Water</em>
+              </span>
+            </button>
+
+            <button class="bldg bldg-kitchen" id="bldg-kitchen" type="button" data-action="kitchen" aria-label="Camp Kitchen">
+              <span class="bldg-plate">
+                <strong>Camp Kitchen · Lv.1</strong>
+                <em class="bldg-status" id="kitchen-status">Idle</em>
+              </span>
+            </button>
+
+            <button class="bldg bldg-dock" type="button" data-action="dock" aria-label="Dock">
+              <span class="bldg-plate">
+                <strong>Dock · Lv.1</strong>
+                <em class="bldg-status teal" id="dock-status">Boat ready</em>
+              </span>
+            </button>
+
+            <!-- 底部HUD：章节任务条 + 5Tab主导航 -->
+            <div class="bottom-hud">
+              <div class="task-banner" id="task-banner">
+                <button class="task-main" type="button" data-action="quests" aria-label="Chapter Quest">
+                  <span class="task-icon"><svg class="icon"><use href="#i-scroll"/></svg></span>
+                  <span class="task-copy" id="task-copy">Chapter 1 · Feed the Crew (0/2)</span>
+                  <span class="task-caret">▾</span>
+                </button>
+                <button class="task-claim" id="task-claim-btn" type="button" data-action="claim" hidden>Claim +18 Wood</button>
+              </div>
+
+              <nav class="outpost-nav" aria-label="Outpost navigation">
+                <button class="nav-tile" type="button" data-action="map">
+                  <svg class="icon"><use href="#i-map"/></svg><span>Map</span>
+                </button>
+                <button class="nav-tile" type="button" data-action="build">
+                  <svg class="icon"><use href="#i-build"/></svg><span>Build</span>
+                </button>
+                <button class="nav-tile" type="button" data-action="bag">
+                  <svg class="icon"><use href="#i-bag"/></svg><span>Bag</span>
+                </button>
+                <button class="nav-tile" type="button" data-action="crew">
+                  <svg class="icon"><use href="#i-crew"/></svg><span>Crew</span>
+                </button>
+                <button class="nav-tile hunt-tile" type="button" data-action="hunt">
+                  <svg class="icon"><use href="#i-hunt"/></svg><span>Hunt</span>
+                </button>
+              </nav>
+            </div>
+          </section>
+
+          <!-- WOS探索副本式：海上木筏RPG战斗 -->
+          <section class="scene battle" id="battle" aria-label="Sunken Plaza Hunt" hidden>
+            <canvas id="water" width="720" height="1280" aria-hidden="true"></canvas>
+            <div class="damage-vignette" id="damage-vignette" aria-hidden="true"></div>
+
+            <header class="battle-hud">
+              <div class="battle-top-row">
+                <button class="round back" type="button" data-action="leave" aria-label="Leave hunt">
+                  <svg class="icon"><use href="#i-back"/></svg>
+                </button>
+                <div class="battle-title">Sunken Plaza</div>
+                <div class="battle-toggles">
+                  <button class="mini-toggle" id="btn-auto" type="button" data-action="toggle-auto" aria-pressed="false">Auto Off</button>
+                  <button class="mini-toggle" id="btn-speed" type="button" data-action="toggle-speed" aria-pressed="false">1x</button>
+                </div>
+              </div>
+
+              <div class="wave-clock-row">
+                <span class="wave-pill" id="wave-pill">Wave 1/2</span>
+                <span class="clock-pill" id="clock-pill">01:00</span>
+              </div>
+
+              <div class="team-bars">
+                <div class="team-bar crew-bar">
+                  <div class="bar-caption"><span>Crew</span><strong id="crew-hp-text">300 / 300</strong></div>
+                  <div class="bar-track"><div class="bar-fill crew-fill" id="crew-hp-fill"></div></div>
+                </div>
+                <div class="team-bar enemy-bar">
+                  <div class="bar-caption"><span id="enemy-name-text">Marsh Crocs</span><strong id="enemy-hp-text">84 / 84</strong></div>
+                  <div class="bar-track"><div class="bar-fill enemy-fill" id="enemy-hp-fill"></div></div>
+                </div>
+              </div>
+            </header>
+
+            <button class="battle-target" id="battle-target" type="button" aria-label="Battlefield"></button>
             <div class="battle-callout" id="battle-callout" role="status"></div>
-            <footer class="weapon" id="weapon">
-              <span class="weapon-emblem"><svg class="icon"><use href="#i-harpoon"/></svg></span>
-              <div><strong>Harpoon Launcher</strong><span id="weapon-status">Ready</span></div>
-              <span class="weapon-indicator" aria-hidden="true"></span>
+
+            <!-- 底部3格WOS英雄技能卡槽 -->
+            <footer class="squad-dock" aria-label="Squad skills">
+              <button class="hero-card" id="card-rook" type="button" data-action="cast-rook">
+                <span class="hero-ready-tag" hidden>Ready</span>
+                <span class="hero-portrait">
+                  <img src="assets/rook-avatar.webp" alt="Rook">
+                  <span class="skill-badge"><svg class="icon"><use href="#i-shield"/></svg></span>
+                </span>
+                <span class="hero-name">Rook</span>
+                <span class="hero-hp-track"><i id="rook-hp-bar"></i></span>
+                <span class="hero-meta"><em id="rook-hp-num">190</em><em class="shield-num" id="rook-shield-num" hidden>+32</em></span>
+                <span class="hero-energy-track"><i id="rook-en-bar"></i></span>
+              </button>
+
+              <button class="hero-card" id="card-maya" type="button" data-action="cast-maya">
+                <span class="hero-ready-tag" hidden>Ready</span>
+                <span class="hero-portrait">
+                  <img src="assets/maya-avatar.webp" alt="Maya">
+                  <span class="skill-badge"><svg class="icon"><use href="#i-harpoon"/></svg></span>
+                </span>
+                <span class="hero-name">Maya</span>
+                <span class="hero-hp-track"><i id="maya-hp-bar"></i></span>
+                <span class="hero-meta"><em id="maya-hp-num">110</em><em class="shield-num" id="maya-shield-num" hidden>+32</em></span>
+                <span class="hero-energy-track"><i id="maya-en-bar"></i></span>
+              </button>
+
+              <button class="hero-card locked" id="card-slot3" type="button" data-action="slot3-info">
+                <span class="hero-portrait lock-box"><svg class="icon"><use href="#i-lock"/></svg></span>
+                <span class="hero-name">Slot 3</span>
+                <span class="hero-lock-note" id="slot3-battle-note">Camp Lv.2</span>
+              </button>
             </footer>
           </section>
 

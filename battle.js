@@ -1,470 +1,701 @@
 "use strict";
 
-class HarpoonHunt {
-  static maxHealth = 165;
-  static width = 432;
-  static height = 768;
+class RaftSquadBattle {
+  static width = 360;
+  static height = 640;
+  static timeLimit = 60;
 
   constructor(canvas, target, hud) {
     this.canvas = canvas;
     this.target = target;
     this.hud = hud;
     this.ctx = canvas.getContext("2d");
-    this.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
     this.art = {};
-    this.glints = Array.from({ length: 54 }, (_, index) => {
-      const sample = (value) => (Math.sin(value * 73.19) * 12345.678 % 1 + 1) % 1;
+    this.glints = Array.from({ length: 44 }, (_, index) => {
+      const sample = (v) => ((Math.sin(v * 73.19) * 12345.678) % 1 + 1) % 1;
       return {
-        x: sample(index + 7) * 448 - 8,
-        y: 231 + sample(index + 101) * 540,
-        length: 5 + sample(index + 202) * 34,
+        x: sample(index + 7) * 370 - 5,
+        y: 120 + sample(index + 101) * 440,
+        length: 6 + sample(index + 202) * 26,
         phase: sample(index + 303) * Math.PI * 2,
-        speed: 1.6 + sample(index + 404) * 2.4
+        speed: 1.5 + sample(index + 404) * 2.2
       };
     });
-    this.watchInput();
+    this.bindInput();
   }
 
   async load() {
     if (this.art.raft) return;
     const sources = {
       plate: "plaza",
-      swim: "croc-swim",
-      lunge: "croc-lunge",
-      raft: "raft"
+      raft: "raft-empty",
+      rook: "rook-battle",
+      maya: "maya-battle",
+      minion: "croc-minion",
+      bossSwim: "croc-swim",
+      bossLunge: "croc-lunge"
     };
-    const entries = await Promise.all(Object.entries(sources).map(async ([name, file]) => {
-      const img = new Image();
-      img.src = `assets/${file}.webp`;
-      await img.decode();
-      return [name, img];
-    }));
+    const entries = await Promise.all(
+      Object.entries(sources).map(async ([key, file]) => {
+        const img = new Image();
+        img.src = `assets/${file}.webp`;
+        await img.decode();
+        return [key, img];
+      })
+    );
     this.art = Object.fromEntries(entries);
-    for (const pose of ["swim", "lunge"]) {
-      const img = this.art[pose];
-      const flash = document.createElement("canvas");
-      flash.width = img.width;
-      flash.height = img.height;
-      const ctx = flash.getContext("2d");
-      ctx.drawImage(img, 0, 0);
-      ctx.globalCompositeOperation = "source-in";
-      ctx.fillStyle = "#fffce6";
-      ctx.fillRect(0, 0, flash.width, flash.height);
-      this.art[`${pose}Flash`] = flash;
-    }
   }
 
-  start() {
+  bindInput() {
+    this.target.addEventListener("click", (event) => {
+      if (!this.running || this.paused || this.ended) return;
+      const rect = this.target.getBoundingClientRect();
+      const x = ((event.clientX - rect.left) * RaftSquadBattle.width) / rect.width;
+      const y = ((event.clientY - rect.top) * RaftSquadBattle.height) / rect.height;
+      const hitEnemy = this.enemies.some(
+        (e) => e.hp > 0 && Math.hypot(x - e.x, y - e.y) < (e.isBoss ? 72 : 48)
+      );
+      this.hud.event("enemy_or_water_tap", { target: hitEnemy ? "enemy" : "water", x: Math.round(x), y: Math.round(y) });
+      if (hitEnemy) {
+        const now = performance.now();
+        if (this.lastEnemyTap && now - this.lastEnemyTap <= 3000 && !this.shownAutoAttackHint) {
+          this.shownAutoAttackHint = true;
+          this.setCallout("Your crew attacks on its own", false, 2.2);
+          this.hud.event("hint_shown", { kind: "auto_attack_reminder" });
+        }
+        this.lastEnemyTap = now;
+      }
+      this.spawnSplash(x, y, 10, false);
+    });
+  }
+
+  start(crewStats) {
     this.stop();
+    this.crewStats = crewStats;
     this.running = true;
     this.paused = false;
-    this.time = 0;
-    this.before = performance.now();
-    this.hp = HarpoonHunt.maxHealth;
-    this.shotReady = 0;
+    this.ended = false;
+    this.battleTime = 0;
+    this.lastFrame = performance.now();
+    this.speed = 1;
+    this.auto = false;
+    this.wave = 1;
+    this.waveTransitionAt = null;
     this.freezeUntil = 0;
-    this.flashUntil = 0;
     this.shockUntil = 0;
-    this.impactCycle = -1;
-    this.wonAt = null;
-    this.reportedWin = false;
-    this.currentCue = "";
-    this.reloading = false;
+    this.lastEnemyTap = 0;
+    this.shownAutoAttackHint = false;
+    this.shownReadyHint = false;
+
+    this.heroes = [
+      {
+        id: "rook",
+        name: "Rook",
+        x: 136,
+        y: 342,
+        maxHp: crewStats.rook.maxHp,
+        hp: crewStats.rook.maxHp,
+        shield: 0,
+        shieldTimer: 0,
+        atk: crewStats.rook.atk,
+        enGain: crewStats.rook.enGain,
+        energy: 0,
+        readyNotified: false,
+        hurtUntil: 0,
+        castUntil: 0
+      },
+      {
+        id: "maya",
+        name: "Maya",
+        x: 78,
+        y: 396,
+        maxHp: crewStats.maya.maxHp,
+        hp: crewStats.maya.maxHp,
+        shield: 0,
+        shieldTimer: 0,
+        atk: crewStats.maya.atk,
+        enGain: crewStats.maya.enGain,
+        energy: 0,
+        readyNotified: false,
+        hurtUntil: 0,
+        castUntil: 0
+      }
+    ];
+
+    this.nextAttackTick = 1.0;
+    this.projectiles = [];
+    this.pendingShots = [];
     this.particles = [];
     this.rings = [];
     this.labels = [];
-    this.fireTrail = null;
-    this.aim = null;
-    this.pressed = null;
-    this.hud.health(this.hp);
-    this.hud.weapon(false);
-    this.hud.cue("Aim at the croc", false);
+
+    this.spawnWave1();
+    this.setCallout("Crew attacks automatically", false, 2.5);
+    this.hud.syncControls(this.auto, this.speed);
+    this.hud.event("wave_start", { wave: 1 });
+    this.syncHud();
     this.frame = requestAnimationFrame(this.tick);
   }
 
   stop() {
     this.running = false;
     cancelAnimationFrame(this.frame);
-    this.pressed = null;
-    this.aim = null;
-    this.target.removeAttribute("aria-disabled");
   }
 
   pause(paused) {
     this.paused = paused;
-    this.pressed = null;
-    this.aim = null;
+    if (!paused) this.lastFrame = performance.now();
   }
 
-  watchInput() {
-    const locate = (event) => {
-      const rect = this.target.getBoundingClientRect();
-      return { x: (event.clientX - rect.left) * 432 / rect.width, y: (event.clientY - rect.top) * 768 / rect.height };
-    };
-    this.target.addEventListener("pointerdown", (event) => {
-      if (!this.running || this.paused || this.wonAt !== null || !event.isPrimary || event.button !== 0) return;
-      this.aim = locate(event);
-      this.pressed = { id: event.pointerId, at: performance.now() };
-      this.target.setPointerCapture(event.pointerId);
-    });
-    this.target.addEventListener("pointermove", (event) => {
-      if (!this.running || this.paused || this.wonAt !== null || (event.pointerType === "touch" && !this.pressed)) return;
-      this.aim = locate(event);
-    });
-    this.target.addEventListener("pointerleave", () => {
-      if (!this.pressed) this.aim = null;
-    });
-    this.target.addEventListener("lostpointercapture", () => {
-      this.pressed = null;
-    });
-    this.target.addEventListener("pointercancel", () => {
-      this.pressed = null;
-      this.aim = null;
-    });
-    this.target.addEventListener("pointerup", (event) => {
-      if (this.pressed?.id !== event.pointerId) return;
-      const point = locate(event);
-      const held = performance.now() - this.pressed.at;
-      this.pressed = null;
-      this.aim = event.pointerType === "touch" ? null : point;
-      this.shoot(point, held);
-    });
-    this.target.addEventListener("click", (event) => {
-      if (event.detail !== 0 || !this.running || this.paused || this.wonAt !== null) return;
-      const croc = this.croc();
-      this.shoot({ x: croc.x + croc.width * .37, y: croc.y + croc.visibleHeight * .54 }, 320);
-    });
+  setAuto(value) {
+    this.auto = Boolean(value);
+    this.hud.syncControls(this.auto, this.speed);
+    this.hud.event("auto_toggle", { auto: this.auto });
   }
 
-  croc() {
-    const phase = this.time % 7.4;
-    const diving = phase >= 2.8 && phase < 4.1;
-    const charging = phase >= 4.1 && phase < 5.72;
-    const lunging = phase >= 5.72 && phase < 6.48;
-    const lunge = lunging ? Math.sin((phase - 5.72) / .76 * Math.PI) ** .75 : 0;
-    const dive = diving ? Math.sin((phase - 2.8) / 1.3 * Math.PI) : 0;
-    const pose = charging || lunging ? "lunge" : "swim";
-    const img = this.art[pose];
-    const width = 311 + lunge * 32;
-    const height = width * img.height / img.width;
-    const sink = this.wonAt === null ? 0 : Math.min(1, (this.time - this.wonAt) / .75);
-    return {
-      pose, width, height, charging, lunging, dive, phase, sink,
-      x: 105 + Math.sin(this.time * 1.19) * 22 - lunge * 57 + sink * 47,
-      y: 280 + Math.sin(this.time * 1.8) * 14 + lunge * 96 + dive * 22 + sink * 40,
-      visibleHeight: Math.max(height * .16, height * (1 - dive * .71 - sink * .95))
-    };
+  setSpeed(value) {
+    this.speed = value === 2 ? 2 : 1;
+    this.hud.syncControls(this.auto, this.speed);
+    this.hud.event("speed_change", { speed: this.speed });
   }
 
-  raft() {
-    const width = 277;
-    const height = width * this.art.raft.height / this.art.raft.width;
-    const x = -13;
-    const y = 441 + Math.sin(this.time * 2.2) * 4;
-    return { x, y, width, height, muzzleX: x + width * .865, muzzleY: y + height * .128 };
+  spawnWave1() {
+    this.wave = 1;
+    this.enemies = [
+      { id: "minion-1", name: "Marsh Croc A", isBoss: false, x: 240, y: 222, maxHp: 42, hp: 42, biteTimer: 1.5, hurtUntil: 0 },
+      { id: "minion-2", name: "Marsh Croc B", isBoss: false, x: 300, y: 186, maxHp: 42, hp: 42, biteTimer: 1.5, hurtUntil: 0 }
+    ];
   }
 
-  shoot(point, held) {
-    if (!this.running || this.paused || this.wonAt !== null || this.time < this.shotReady) return;
-    const raft = this.raft();
-    const distance = Math.hypot(point.x - raft.muzzleX, point.y - raft.muzzleY);
-    const flight = Math.max(.09, Math.min(.31, distance / (held >= 290 ? 1380 : 1070)));
-    this.fireTrail = { ...point, startX: raft.muzzleX, startY: raft.muzzleY, at: this.time, end: this.time + flight, resolved: false };
-    this.shotReady = this.time + .46;
+  spawnWave2() {
+    this.wave = 2;
+    this.enemies = [
+      {
+        id: "boss",
+        name: "Armored Croc",
+        isBoss: true,
+        x: 264,
+        y: 204,
+        maxHp: 330,
+        hp: 330,
+        biteTimer: 1.2,
+        chargeCooldown: 2.4,
+        charging: false,
+        chargeElapsed: 0,
+        chargeDuration: 2.4,
+        stunnedUntil: 0,
+        lungingUntil: 0,
+        hurtUntil: 0
+      }
+    ];
+    this.setCallout("Wave 2/2 · Armored Croc!", true, 1.8);
+    this.hud.event("wave_start", { wave: 2 });
+  }
+
+  setCallout(text, danger, duration = 2.0) {
+    this.calloutText = text;
+    this.calloutDanger = danger;
+    this.calloutUntil = this.battleTime + duration;
+    this.hud.callout(text, danger);
+  }
+
+  tryCastSkill(heroId, source = "manual") {
+    if (!this.running || this.paused || this.ended) return false;
+    const hero = this.heroes.find((h) => h.id === heroId);
+    if (!hero) return false;
+    if (hero.hp <= 0) {
+      if (source === "manual") this.hud.event("skill_tap", { hero: heroId, status: "down" });
+      return false;
+    }
+    if (hero.energy < 100) {
+      if (source === "manual") this.hud.event("skill_tap", { hero: heroId, status: "not_ready", energy: Math.floor(hero.energy) });
+      return false;
+    }
+
+    hero.energy = 0;
+    hero.readyNotified = false;
+    hero.castUntil = this.battleTime + 0.55;
+    this.hud.event("skill_cast", { hero: heroId, source, wave: this.wave });
+
+    if (heroId === "rook") {
+      for (const ally of this.heroes) {
+        if (ally.hp > 0) {
+          ally.shield = this.crewStats.rook.shieldAmt;
+          ally.shieldTimer = this.crewStats.rook.shieldDur;
+        }
+      }
+      this.rings.push({ x: 112, y: 372, at: this.battleTime, size: 78, color: "#7ce8ff" });
+      const boss = this.enemies.find((e) => e.isBoss && e.hp > 0);
+      if (boss && boss.charging) {
+        boss.charging = false;
+        boss.chargeElapsed = 0;
+        boss.chargeCooldown = 6.4;
+        boss.stunnedUntil = this.battleTime + this.crewStats.rook.stunDur;
+        this.freezeUntil = performance.now() + 90;
+        this.shockUntil = performance.now() + 220;
+        this.labels.push({ x: boss.x - 16, y: boss.y - 36, at: this.battleTime, text: "STUNNED!", color: "#7ce8ff", size: 22 });
+        this.setCallout("STUNNED! Attack interrupted!", false, 1.8);
+        this.hud.sound("crit");
+        this.hud.event("boss_interrupt", { method: source });
+      } else {
+        this.labels.push({ x: hero.x, y: hero.y - 44, at: this.battleTime, text: "SHIELDED +32", color: "#7ce8ff", size: 17 });
+        this.hud.sound("loot");
+      }
+    } else if (heroId === "maya") {
+      [0, 0.18, 0.36].forEach((delay, idx) => {
+        this.pendingShots.push({ at: this.battleTime + delay, dmg: 18, isSkill: true, index: idx });
+      });
+      this.hud.sound("crit");
+    }
+
+    this.syncHud();
+    return true;
+  }
+
+  livingEnemies() {
+    return this.enemies.filter((e) => e.hp > 0);
+  }
+
+  livingHeroes() {
+    return this.heroes.filter((h) => h.hp > 0);
+  }
+
+  frontHero() {
+    return this.heroes[0].hp > 0 ? this.heroes[0] : this.heroes[1];
+  }
+
+  fireProjectile(fromHero, target, dmg, isSkill) {
+    if (!target || target.hp <= 0) return;
+    this.projectiles.push({
+      startX: fromHero.x + 36,
+      startY: fromHero.y - 46,
+      targetId: target.id,
+      x: target.x + (Math.random() - 0.5) * 14,
+      y: target.y + (Math.random() - 0.5) * 10,
+      at: this.battleTime,
+      end: this.battleTime + (isSkill ? 0.17 : 0.22),
+      dmg,
+      isSkill,
+      resolved: false
+    });
     this.hud.sound("shot");
   }
 
-  resolveShot(shot, croc) {
-    shot.resolved = true;
-    const hitX = croc.x + croc.width * .41;
-    const hitY = croc.y + croc.visibleHeight * .56;
-    const dx = (shot.x - hitX) / (croc.width * .41);
-    const dy = (shot.y - hitY) / (croc.visibleHeight * .55 + 12);
-    if (dx * dx + dy * dy > 1) {
-      this.splash(shot.x, shot.y, 16, false);
-      this.labels.push({ x: shot.x, y: shot.y, at: this.time, text: "MISS", color: "#e7ffff", size: 18 });
-      this.hud.sound("miss");
-      this.hud.result("Miss");
-      return;
-    }
-    const crit = (croc.charging || croc.lunging) && shot.x < croc.x + croc.width * .46;
-    const damage = crit ? 60 : 35;
-    this.hp = Math.max(0, this.hp - damage);
-    this.hud.health(this.hp);
-    this.hud.result(crit ? "Critical hit" : "Hit");
-    const now = performance.now();
-    this.freezeUntil = now + (crit ? 83 : 56);
-    this.shockUntil = now + (crit ? 270 : 208);
-    this.flashUntil = now + 145;
-    this.splash(shot.x, shot.y, crit ? 36 : 27, true);
+  applyDamageToEnemy(enemy, dmg, isSkill) {
+    if (!enemy || enemy.hp <= 0) return;
+    enemy.hp = Math.max(0, enemy.hp - dmg);
+    enemy.hurtUntil = this.battleTime + 0.16;
+    this.spawnSplash(enemy.x, enemy.y, isSkill ? 22 : 12, isSkill);
     this.labels.push({
-      x: shot.x, y: shot.y - 6, at: this.time,
-      text: crit ? "CRIT -60" : "-35",
-      color: crit ? "#ffdc83" : "#fff5d9", size: crit ? 30 : 26
+      x: enemy.x + (Math.random() - 0.5) * 18,
+      y: enemy.y - 18,
+      at: this.battleTime,
+      text: isSkill ? `CRIT -${dmg}` : `-${dmg}`,
+      color: isSkill ? "#ffdc83" : "#fff5d9",
+      size: isSkill ? 20 : 15
     });
-    this.hud.sound(crit ? "crit" : "hit");
-    if (this.hp === 0) {
-      this.wonAt = this.time;
-      this.aim = null;
-      this.target.setAttribute("aria-disabled", "true");
-      this.splash(croc.x + croc.width * .55, croc.y + croc.height * .67, 33, false);
+    this.hud.sound(isSkill ? "crit" : "hit");
+    if (isSkill) {
+      this.freezeUntil = performance.now() + 55;
+      this.shockUntil = performance.now() + 140;
     }
   }
 
-  splash(x, y, count, sparks) {
-    this.rings.push({ x, y, at: this.time, size: count * 2 });
-    for (let index = 0; index < count; index += 1) {
-      const warm = sparks && index % 4 === 0;
+  applyDamageToHero(hero, rawDmg) {
+    if (!hero || hero.hp <= 0) return;
+    let remaining = rawDmg;
+    let absorbed = 0;
+    if (hero.shield > 0) {
+      absorbed = Math.min(hero.shield, remaining);
+      hero.shield -= absorbed;
+      remaining -= absorbed;
+    }
+    if (remaining > 0) {
+      hero.hp = Math.max(0, hero.hp - remaining);
+      hero.hurtUntil = this.battleTime + 0.24;
+      this.labels.push({ x: hero.x, y: hero.y - 36, at: this.battleTime, text: `-${remaining}`, color: "#ff8c7a", size: 17 });
+    } else if (absorbed > 0) {
+      this.labels.push({ x: hero.x, y: hero.y - 36, at: this.battleTime, text: `BLOCKED`, color: "#7ce8ff", size: 14 });
+    }
+    return { dmg: remaining, absorbed };
+  }
+
+  spawnSplash(x, y, count, sparks) {
+    this.rings.push({ x, y, at: this.battleTime, size: count * 1.9, color: sparks ? "#ffe19e" : "#d9fff9" });
+    for (let i = 0; i < count; i++) {
+      const warm = sparks && i % 3 === 0;
       this.particles.push({
-        x, y, at: this.time, warm,
-        vx: (Math.random() - .5) * (warm ? 283 : 233),
-        vy: -31 - Math.random() * 175,
-        radius: 1 + Math.random() * (warm ? 3 : 3.5),
-        lifetime: .2 + Math.random() * .49
+        x, y, at: this.battleTime, warm,
+        vx: (Math.random() - 0.5) * (warm ? 220 : 170),
+        vy: -28 - Math.random() * 140,
+        radius: 1.5 + Math.random() * 2.5,
+        life: 0.25 + Math.random() * 0.35
       });
     }
   }
 
-  update() {
-    const croc = this.croc();
-    if (this.fireTrail && !this.fireTrail.resolved && this.time >= this.fireTrail.end) {
-      this.resolveShot(this.fireTrail, croc);
+  update(dt) {
+    this.battleTime += dt;
+
+    if (this.battleTime >= RaftSquadBattle.timeLimit) {
+      this.finishLoss("timeout");
+      return;
     }
-    if (this.fireTrail && this.time > this.fireTrail.end + .25) this.fireTrail = null;
-    const cycle = Math.floor(this.time / 7.4);
-    if (croc.lunging && croc.phase >= 6.02 && this.impactCycle !== cycle && this.wonAt === null) {
-      this.impactCycle = cycle;
-      this.shockUntil = performance.now() + 260;
-      this.splash(187, 591, 24, false);
-      this.hud.sound("swell");
+
+    // 护盾计时与能量充能
+    for (const hero of this.heroes) {
+      if (hero.hp <= 0) continue;
+      if (hero.shieldTimer > 0) {
+        hero.shieldTimer -= dt;
+        if (hero.shieldTimer <= 0) {
+          hero.shieldTimer = 0;
+          hero.shield = 0;
+        }
+      }
+      if (hero.energy < 100) {
+        hero.energy = Math.min(100, hero.energy + hero.enGain * dt);
+        if (hero.energy >= 100 && !hero.readyNotified) {
+          hero.readyNotified = true;
+          this.hud.event("skill_ready", { hero: hero.id });
+          if (!this.shownReadyHint) {
+            this.shownReadyHint = true;
+            this.setCallout("Tap a glowing portrait to cast!", false, 2.2);
+          }
+        }
+      }
     }
-    let cue = "";
-    if (this.wonAt !== null) cue = "Croc defeated";
-    else if (croc.charging) cue = "Croc charging!";
-    else if (croc.lunging) cue = "Lunge!";
-    else if (this.time < 2.5) cue = "Aim at the croc";
-    if (this.currentCue !== cue) {
-      this.currentCue = cue;
-      this.hud.cue(cue, croc.charging || croc.lunging);
+
+    // 队列技能弹道（Maya 3连发）
+    for (let i = this.pendingShots.length - 1; i >= 0; i--) {
+      const s = this.pendingShots[i];
+      if (this.battleTime >= s.at) {
+        this.pendingShots.splice(i, 1);
+        const target = this.livingEnemies()[0];
+        if (target && this.heroes[1].hp > 0) {
+          this.fireProjectile(this.heroes[1], target, s.dmg, true);
+        }
+      }
     }
-    const reloading = this.time < this.shotReady && this.hp > 0;
-    if (this.reloading !== reloading) {
-      this.reloading = reloading;
-      this.hud.weapon(reloading);
+
+    // 每1战斗秒自动普攻
+    if (this.battleTime >= this.nextAttackTick && this.waveTransitionAt === null) {
+      this.nextAttackTick += 1.0;
+      const target = this.livingEnemies()[0];
+      if (target) {
+        const rook = this.heroes[0];
+        const maya = this.heroes[1];
+        if (rook.hp > 0) {
+          this.applyDamageToEnemy(target, rook.atk, false);
+          this.hud.event("basic_attack", { hero: "rook", dmg: rook.atk });
+        }
+        const mayaTarget = this.livingEnemies()[0];
+        if (maya.hp > 0 && mayaTarget) {
+          this.fireProjectile(maya, mayaTarget, maya.atk, false);
+          this.hud.event("basic_attack", { hero: "maya", dmg: maya.atk });
+        }
+      }
     }
-    this.particles = this.particles.filter((p) => this.time - p.at < p.lifetime);
-    this.rings = this.rings.filter((r) => this.time - r.at < .64);
-    this.labels = this.labels.filter((l) => this.time - l.at < .83);
-    if (this.wonAt !== null && this.time - this.wonAt > .84 && !this.reportedWin) {
-      this.reportedWin = true;
-      this.hud.win();
+
+    // 结算飞行弹道
+    for (const proj of this.projectiles) {
+      if (!proj.resolved && this.battleTime >= proj.end) {
+        proj.resolved = true;
+        let target = this.enemies.find((e) => e.id === proj.targetId && e.hp > 0);
+        if (!target) target = this.livingEnemies()[0];
+        if (target) this.applyDamageToEnemy(target, proj.dmg, proj.isSkill);
+      }
     }
+    this.projectiles = this.projectiles.filter((p) => this.battleTime <= p.end + 0.18);
+
+    // 敌人行为
+    for (const enemy of this.livingEnemies()) {
+      if (!enemy.isBoss) {
+        enemy.biteTimer -= dt;
+        if (enemy.biteTimer <= 0) {
+          enemy.biteTimer += 1.5;
+          const front = this.frontHero();
+          if (front) {
+            this.applyDamageToHero(front, 4);
+            this.spawnSplash(front.x + 12, front.y, 10, false);
+          }
+        }
+      } else {
+        if (this.battleTime < enemy.stunnedUntil) continue;
+        enemy.biteTimer -= dt;
+        if (enemy.biteTimer <= 0) {
+          enemy.biteTimer += 6.0;
+          const front = this.frontHero();
+          if (front) {
+            this.applyDamageToHero(front, 14);
+            this.hud.sound("swell");
+          }
+        }
+        if (!enemy.charging) {
+          enemy.chargeCooldown -= dt;
+          if (enemy.chargeCooldown <= 0) {
+            enemy.charging = true;
+            enemy.chargeElapsed = 0;
+            this.setCallout("Croc charging!", true, 2.4);
+            this.hud.event("boss_charge", { wave: 2 });
+          }
+        } else {
+          enemy.chargeElapsed += dt;
+          if (this.auto && enemy.chargeElapsed >= 0.4 && this.heroes[0].hp > 0 && this.heroes[0].energy >= 100) {
+            this.tryCastSkill("rook", "auto");
+          }
+          if (enemy.charging && enemy.chargeElapsed >= enemy.chargeDuration) {
+            enemy.charging = false;
+            enemy.chargeElapsed = 0;
+            enemy.chargeCooldown = 6.4;
+            enemy.lungingUntil = this.battleTime + 0.45;
+            const rRes = this.applyDamageToHero(this.heroes[0], 52);
+            const mRes = this.applyDamageToHero(this.heroes[1], 20);
+            this.hud.flashDamage();
+            this.shockUntil = performance.now() + 260;
+            this.spawnSplash(146, 360, 26, false);
+            this.hud.sound("swell");
+            this.hud.event("boss_lunge", { rook: rRes, maya: mRes });
+          }
+        }
+      }
+    }
+
+    // Auto模式下Maya满能立即释放
+    if (this.auto && this.livingEnemies().length > 0 && this.heroes[1].hp > 0 && this.heroes[1].energy >= 100) {
+      this.tryCastSkill("maya", "auto");
+    }
+
+    // 全灭检测
+    if (this.livingHeroes().length === 0) {
+      this.finishLoss("defeated");
+      return;
+    }
+
+    // 波次切换与胜利检测
+    if (this.livingEnemies().length === 0) {
+      if (this.wave === 1) {
+        if (this.waveTransitionAt === null) {
+          this.waveTransitionAt = this.battleTime + 0.6;
+        } else if (this.battleTime >= this.waveTransitionAt) {
+          this.waveTransitionAt = null;
+          this.spawnWave2();
+        }
+      } else if (this.wave === 2) {
+        this.ended = true;
+        this.hud.event("battle_end", { outcome: "win", battleTime: Number(this.battleTime.toFixed(2)) });
+        setTimeout(() => { if (this.running) this.hud.win(); }, 420);
+      }
+    }
+
+    if (this.calloutText && this.battleTime > this.calloutUntil) {
+      this.calloutText = "";
+      this.hud.callout("", false);
+    }
+
+    this.particles = this.particles.filter((p) => this.battleTime - p.at < p.life);
+    this.rings = this.rings.filter((r) => this.battleTime - r.at < 0.6);
+    this.labels = this.labels.filter((l) => this.battleTime - l.at < 0.85);
+    this.syncHud();
+  }
+
+  finishLoss(reason) {
+    this.ended = true;
+    this.hud.event("battle_end", { outcome: reason, battleTime: Number(this.battleTime.toFixed(2)) });
+    this.hud.fail(reason);
+  }
+
+  syncHud() {
+    const crewHp = this.heroes.reduce((sum, h) => sum + h.hp, 0);
+    const crewMax = this.heroes.reduce((sum, h) => sum + h.maxHp, 0);
+    const enemyHp = this.enemies.reduce((sum, e) => sum + e.hp, 0);
+    const enemyMax = this.enemies.reduce((sum, e) => sum + e.maxHp, 0);
+    this.hud.state({
+      wave: this.wave,
+      remaining: Math.max(0, Math.ceil(RaftSquadBattle.timeLimit - this.battleTime)),
+      crewHp,
+      crewMax,
+      enemyName: this.wave === 1 ? "Marsh Crocs" : "Armored Croc",
+      enemyHp,
+      enemyMax,
+      heroes: this.heroes
+    });
   }
 
   tick = (now) => {
     if (!this.running) return;
-    const dt = Math.min(.038, (now - this.before) / 1000);
-    this.before = now;
-    if (!this.paused && now >= this.freezeUntil) {
-      this.time += dt;
-      this.update();
+    const rawDt = Math.min(0.05, (now - this.lastFrame) / 1000);
+    this.lastFrame = now;
+    if (!this.paused && !this.ended && now >= this.freezeUntil) {
+      this.update(rawDt * this.speed);
     }
     this.draw(now);
     this.frame = requestAnimationFrame(this.tick);
   };
 
-  ellipse(x, y, rx, ry, stroke, width = 1, fill = null) {
-    const g = this.ctx;
-    g.beginPath();
-    g.ellipse(x, y, Math.max(.1, rx), Math.max(.1, ry), 0, 0, Math.PI * 2);
-    if (fill) { g.fillStyle = fill; g.fill(); }
-    if (stroke) { g.strokeStyle = stroke; g.lineWidth = width; g.stroke(); }
-  }
-
-  water() {
-    const g = this.ctx;
-    g.drawImage(this.art.plate, -5, -6, 442, 780);
-    g.lineCap = "round";
-    for (const f of this.glints) {
-      const depth = f.y / 768;
-      const shimmer = Math.max(0, Math.sin(this.time * f.speed + f.phase)) ** 2;
-      if (shimmer < .09) continue;
-      const x = f.x + Math.sin(this.time * .8 + f.phase) * 13;
-      const y = f.y + Math.cos(this.time + f.phase) * 4;
-      const len = f.length * (.45 + shimmer * .55);
-      g.strokeStyle = `rgba(215,255,230,${shimmer * .44})`;
-      g.lineWidth = depth * 1.5;
-      g.beginPath();
-      g.moveTo(x, y);
-      g.quadraticCurveTo(x + len * .58, y - 2.2, x + len, y + 1);
-      g.stroke();
-    }
-  }
-
-  foam(x, y, width, phase, strength) {
-    const g = this.ctx;
-    for (let i = 0; i < 10; i += 1) {
-      const move = (i * .137 + phase) % 1;
-      const edge = x + (i / 9 - .5) * width;
-      const alpha = strength * Math.sin(move * Math.PI) * .64;
-      g.lineWidth = 1.2 + move;
-      g.strokeStyle = `rgba(213,255,249,${alpha})`;
-      g.beginPath();
-      g.moveTo(edge - 9 * move, y + Math.sin(i * 1.4) * 5 + move * 16);
-      g.quadraticCurveTo(edge + 4, y + move * 12 - 4, edge + 11 + move * 9, y + move * 13);
-      g.stroke();
-    }
-  }
-
-  drawCroc(now, croc) {
-    if (croc.sink >= 1) return;
-    const g = this.ctx;
-    const baseX = croc.x + croc.width * .52;
-    const baseY = croc.y + croc.visibleHeight;
-    this.ellipse(baseX, baseY + 3, croc.width * .44, 18, null, 0, "#05638360");
-    if ((croc.charging || croc.lunging) && croc.sink === 0) {
-      const pulse = .65 + Math.sin(this.time * 12) * .24;
-      this.ellipse(baseX - 25, baseY - 4, croc.width * .47, 35, `rgba(255,96,69,${pulse})`, 3, "#ef523a22");
-      this.ellipse(baseX - 25, baseY - 4, croc.width * .42, 29, "#ffc08994", 1);
-      g.setLineDash([5, 9]);
-      this.ellipse(baseX - 25, baseY - 4, croc.width * .49, 40, "#ffb18a93", 1.5);
-      g.setLineDash([]);
-    }
-    g.save();
-    g.beginPath();
-    g.rect(0, 0, 432, baseY);
-    g.clip();
-    g.globalAlpha = 1 - croc.sink * .58;
-    g.drawImage(this.art[croc.pose], croc.x, croc.y, croc.width, croc.height);
-    if (now < this.flashUntil && !this.reducedMotion.matches) {
-      g.globalAlpha = Math.min(.75, (this.flashUntil - now) / 125);
-      g.drawImage(this.art[`${croc.pose}Flash`], croc.x, croc.y, croc.width, croc.height);
-    }
-    g.restore();
-    this.foam(baseX, baseY - 4, croc.width * .83, this.time * .72, croc.lunging ? 1 : .8);
-    this.ellipse(baseX + 13, baseY + 8, croc.width * .44, 17, "#b7f9ef3b", 1.25);
-  }
-
-  drawShot() {
-    const shot = this.fireTrail;
-    if (!shot) return;
-    const g = this.ctx;
-    const p = Math.min(1, (this.time - shot.at) / (shot.end - shot.at));
-    const dx = shot.x - shot.startX;
-    const dy = shot.y - shot.startY;
-    const tail = Math.sin(p * Math.PI) * 12;
-    const x = shot.startX + dx * p;
-    const y = shot.startY + dy * p - tail;
-    g.save();
-    const age = Math.max(0, this.time - shot.end);
-    g.globalAlpha = 1 - age * 3.7;
-    g.strokeStyle = "#402c25c9";
-    g.lineWidth = 3.3;
-    g.beginPath();
-    g.moveTo(shot.startX, shot.startY);
-    g.quadraticCurveTo((shot.startX + x) / 2 + 8, (shot.startY + y) / 2 + 10 + (1 - p) * 20, x, y);
-    g.stroke();
-    g.strokeStyle = "#ffdd9c";
-    g.lineWidth = 1.35;
-    g.stroke();
-    g.translate(x, y);
-    g.rotate(Math.atan2(dy, dx));
-    g.strokeStyle = "#2a3540";
-    g.lineWidth = 4;
-    g.beginPath();
-    g.moveTo(-28, 0);
-    g.lineTo(2, 0);
-    g.stroke();
-    g.strokeStyle = "#fff2c0";
-    g.lineWidth = 1.7;
-    g.stroke();
-    g.beginPath();
-    g.moveTo(10, 0);
-    g.lineTo(-4, -5);
-    g.lineTo(-1, 0);
-    g.lineTo(-4, 5);
-    g.closePath();
-    g.fillStyle = "#e4fefb";
-    g.fill();
-    g.strokeStyle = "#386571";
-    g.lineWidth = 1;
-    g.stroke();
-    g.restore();
-  }
-
-  drawImpact() {
-    const g = this.ctx;
-    for (const ring of this.rings) {
-      const life = (this.time - ring.at) / .64;
-      this.ellipse(ring.x, ring.y + 8, 5 + life * ring.size, 3 + life * ring.size * .38, `rgba(218,255,248,${(1 - life) * .82})`, 1.5);
-    }
-    for (const p of this.particles) {
-      const t = this.time - p.at;
-      const alpha = 1 - t / p.lifetime;
-      const x = p.x + p.vx * t;
-      const y = p.y + p.vy * t + 207 * t * t;
-      this.ellipse(x, y, p.radius * (.6 + alpha * .4), p.radius * (p.warm ? .7 : 1.4), null, 0, p.warm ? `rgba(255,216,124,${alpha})` : `rgba(220,255,250,${alpha})`);
-    }
-    g.save();
-    g.textAlign = "center";
-    g.lineJoin = "round";
-    for (const label of this.labels) {
-      const age = (this.time - label.at) / .83;
-      g.globalAlpha = Math.min(1, (1 - age) * 3);
-      g.font = `${label.size}px Lilita, sans-serif`;
-      g.strokeStyle = "#32282a";
-      g.fillStyle = label.color;
-      g.lineWidth = 4.5;
-      const x = Math.max(65, Math.min(367, label.x));
-      const y = Math.max(164, Math.min(737, label.y - 25 - age * 31));
-      g.strokeText(label.text, x, y);
-      g.fillText(label.text, x, y);
-    }
-    g.restore();
-  }
-
-  drawReticle(now) {
-    if (!this.aim || this.wonAt !== null) return;
-    const { x, y } = this.aim;
-    const g = this.ctx;
-    const r = this.pressed ? 20 : 13;
-    this.ellipse(x, y, r + .5, r + .5, "#093544ca", 4);
-    this.ellipse(x, y, r, r, "#d8fff0df", 1.65, "#2e7b8237");
-    g.beginPath();
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      g.moveTo(x + dx * (r - 5), y + dy * (r - 5));
-      g.lineTo(x + dx * (r + 6), y + dy * (r + 6));
-    }
-    g.strokeStyle = "#fff6c7";
-    g.lineWidth = 1.6;
-    g.stroke();
-    if (this.pressed) {
-      const charge = Math.min(1, (now - this.pressed.at) / 320);
-      g.beginPath();
-      g.arc(x, y, r + 5, -Math.PI / 2, -Math.PI / 2 + charge * Math.PI * 2);
-      g.strokeStyle = "#ffcb72";
-      g.lineWidth = 3;
-      g.stroke();
-    }
-  }
-
   draw(now) {
     const g = this.ctx;
-    const reduced = this.reducedMotion.matches;
-    g.setTransform(this.canvas.width / 432, 0, 0, this.canvas.height / 768, 0, 0);
-    const recoil = !reduced && now < this.shockUntil ? Math.min(4, (this.shockUntil - now) / 53) : 0;
     g.save();
-    g.translate(Math.sin(now * .102) * recoil, Math.cos(now * .087) * recoil);
-    this.water();
-    this.drawCroc(now, this.croc());
-    const raft = this.raft();
-    this.ellipse(125, 745, 153, 33, null, 0, "#0459777c");
-    this.foam(119, 747, 290, this.time * .7, .73);
-    g.drawImage(this.art.raft, raft.x, raft.y, raft.width, raft.height);
-    this.foam(112, 756, 184, this.time, .42);
-    this.drawShot();
-    this.drawImpact();
+    g.setTransform(2, 0, 0, 2, 0, 0);
+    if (now < this.shockUntil) {
+      const power = ((this.shockUntil - now) / 260) * 5;
+      g.translate((Math.random() - 0.5) * power * 2, (Math.random() - 0.5) * power * 2);
+    }
+
+    // 1. 水域底图与波光
+    if (this.art.plate) g.drawImage(this.art.plate, -4, -4, 368, 648);
+    g.lineCap = "round";
+    for (const f of this.glints) {
+      const shimmer = Math.max(0, Math.sin(this.battleTime * f.speed + f.phase)) ** 2;
+      if (shimmer < 0.1) continue;
+      const x = f.x + Math.sin(this.battleTime * 0.8 + f.phase) * 9;
+      g.strokeStyle = `rgba(215,255,230,${shimmer * 0.4})`;
+      g.lineWidth = 1.4;
+      g.beginPath();
+      g.moveTo(x, f.y);
+      g.lineTo(x + f.length, f.y + 1);
+      g.stroke();
+    }
+
+    // 2. 敌方（含Boss红圈预警）
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      const bob = Math.sin(this.battleTime * 2.2 + e.x) * 3;
+      const lungeOffset = e.isBoss && this.battleTime < e.lungingUntil ? { x: -46, y: 58 } : { x: 0, y: 0 };
+      const ex = e.x + lungeOffset.x;
+      const ey = e.y + bob + lungeOffset.y;
+
+      if (e.isBoss && e.charging) {
+        const p = Math.min(1, e.chargeElapsed / e.chargeDuration);
+        g.save();
+        g.strokeStyle = `rgba(255, 86, 64, ${0.65 + Math.sin(this.battleTime * 14) * 0.25})`;
+        g.fillStyle = "rgba(255, 72, 52, 0.16)";
+        g.lineWidth = 2.5;
+        g.beginPath();
+        g.ellipse(ex - 20, ey + 28, 76 * (1 - p * 0.22), 26 * (1 - p * 0.22), 0, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+        g.font = "900 18px sans-serif";
+        g.fillStyle = "#ffdf8c";
+        g.fillText("!", ex - 54, ey - 32);
+        g.restore();
+      }
+
+      const sprite = e.isBoss ? (e.charging || this.battleTime < e.lungingUntil ? this.art.bossLunge : this.art.bossSwim) : this.art.minion;
+      if (sprite) {
+        const w = e.isBoss ? 196 : 104;
+        const h = (w * sprite.height) / sprite.width;
+        g.save();
+        if (this.battleTime < e.hurtUntil) g.filter = "brightness(1.55)";
+        g.drawImage(sprite, ex - w / 2, ey - h / 2, w, h);
+        g.restore();
+        // 头顶小血条
+        const bw = e.isBoss ? 86 : 48;
+        const bx = ex - bw / 2;
+        const by = ey - h / 2 - 10;
+        g.fillStyle = "rgba(8,24,34,0.85)";
+        g.fillRect(bx - 1, by - 1, bw + 2, 7);
+        g.fillStyle = "#e9454d";
+        g.fillRect(bx, by, bw * (e.hp / e.maxHp), 5);
+        if (e.isBoss && this.battleTime < e.stunnedUntil) {
+          g.font = "800 11px sans-serif";
+          g.fillStyle = "#7ce8ff";
+          g.fillText("STUNNED", bx + 14, by - 4);
+        }
+      }
+    }
+
+    // 3. 左下木筏 + Rook + Maya
+    const raftBob = Math.sin(this.battleTime * 2.1) * 3;
+    if (this.art.raft) {
+      const rw = 216;
+      const rh = (rw * this.art.raft.height) / this.art.raft.width;
+      g.drawImage(this.art.raft, 8, 342 + raftBob, rw, rh);
+    }
+
+    // 先绘后排Maya，再绘前排Rook
+    for (const hero of [this.heroes[1], this.heroes[0]]) {
+      if (hero.hp <= 0) continue;
+      const spr = hero.id === "maya" ? this.art.maya : this.art.rook;
+      if (!spr) continue;
+      const h = hero.id === "maya" ? 116 : 118;
+      const w = (h * spr.width) / spr.height;
+      const hx = hero.x - w / 2;
+      const hy = hero.y - h + 28 + raftBob;
+      g.save();
+      if (this.battleTime < hero.hurtUntil) g.filter = "brightness(1.55)";
+      g.drawImage(spr, hx, hy, w, h);
+      g.restore();
+
+      if (hero.shield > 0) {
+        g.save();
+        g.strokeStyle = "rgba(124, 232, 255, 0.88)";
+        g.fillStyle = "rgba(124, 232, 255, 0.14)";
+        g.lineWidth = 2.2;
+        g.beginPath();
+        g.ellipse(hero.x, hero.y - 26 + raftBob, 36, 48, 0, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+        g.restore();
+      }
+    }
+
+    // 4. 鱼叉弹道
+    for (const shot of this.projectiles) {
+      const p = Math.min(1, (this.battleTime - shot.at) / (shot.end - shot.at));
+      const x = shot.startX + (shot.x - shot.startX) * p;
+      const y = shot.startY + (shot.y - shot.startY) * p - Math.sin(p * Math.PI) * 14;
+      g.save();
+      g.strokeStyle = shot.isSkill ? "#ffd96a" : "#e9fffb";
+      g.lineWidth = shot.isSkill ? 3.5 : 2.2;
+      g.beginPath();
+      g.moveTo(shot.startX, shot.startY);
+      g.lineTo(x, y);
+      g.stroke();
+      g.translate(x, y);
+      g.rotate(Math.atan2(shot.y - shot.startY, shot.x - shot.startX));
+      g.fillStyle = shot.isSkill ? "#fff1a8" : "#d8fef8";
+      g.beginPath();
+      g.moveTo(9, 0);
+      g.lineTo(-4, -4);
+      g.lineTo(-4, 4);
+      g.closePath();
+      g.fill();
+      g.restore();
+    }
+
+    // 5. 水花与伤害飘字
+    for (const ring of this.rings) {
+      const p = (this.battleTime - ring.at) / 0.6;
+      g.strokeStyle = ring.color || "#d9fff9";
+      g.globalAlpha = Math.max(0, 1 - p);
+      g.lineWidth = 1.8;
+      g.beginPath();
+      g.ellipse(ring.x, ring.y, 8 + p * ring.size, 4 + p * ring.size * 0.42, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.globalAlpha = 1;
+    }
+    for (const pt of this.particles) {
+      const age = this.battleTime - pt.at;
+      g.globalAlpha = Math.max(0, 1 - age / pt.life);
+      g.fillStyle = pt.warm ? "#ffcf70" : "#d5fff9";
+      g.beginPath();
+      g.arc(pt.x + pt.vx * age, pt.y + pt.vy * age + 140 * age * age, pt.radius, 0, Math.PI * 2);
+      g.fill();
+      g.globalAlpha = 1;
+    }
+    g.textAlign = "center";
+    for (const lbl of this.labels) {
+      const age = this.battleTime - lbl.at;
+      g.globalAlpha = Math.max(0, 1 - age / 0.85);
+      g.font = `900 ${lbl.size}px Lilita, sans-serif`;
+      g.strokeStyle = "#081c28";
+      g.lineWidth = 3;
+      g.strokeText(lbl.text, lbl.x, lbl.y - age * 26);
+      g.fillStyle = lbl.color;
+      g.fillText(lbl.text, lbl.x, lbl.y - age * 26);
+      g.globalAlpha = 1;
+    }
+
     g.restore();
-    this.drawReticle(now);
   }
 }

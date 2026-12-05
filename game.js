@@ -4,629 +4,1005 @@ const byId = (id) => document.getElementById(id);
 const stage = byId("stage");
 const viewport = stage.parentElement;
 const outpost = byId("outpost");
-const battle = byId("battle");
-const target = byId("battle-target");
+const battleEl = byId("battle");
 const layer = byId("modal-layer");
 const panel = byId("panel");
 const effects = byId("effects");
 const params = new URLSearchParams(location.search);
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-const settings = { muted: false };
-const recipe = { meat: 2, produce: 1, coins: 45 };
-const state = { scene: "outpost", meat: 0, produce: 18, coins: 120, cooked: false, cooking: false };
-const cookingPhases = [
-  { name: "sear", until: 1200, label: "Searing Croc Fillet…" },
-  { name: "stack", until: 2400, label: "Adding Fresh Produce & Bun…" },
-  { name: "ready", until: 3200, label: "Dish Ready!" }
-];
-const filletsLandAt = 420;
-let cookingRun = null;
+if (params.get("screenshot") === "1") {
+  document.body.classList.add("screenshot");
+}
+
+function resizeStage() {
+  stage.style.setProperty("--scale", viewport.getBoundingClientRect().width / 360);
+}
+new ResizeObserver(resizeStage).observe(viewport);
+resizeStage();
+
+const CREW_DEFS = {
+  rook: {
+    id: "rook",
+    name: "Rook",
+    role: "Frontline Defender",
+    avatar: "assets/rook-avatar.webp",
+    full: "assets/rook-full.webp",
+    maxHp: 190,
+    atk: 6,
+    enGain: 17,
+    shieldAmt: 32,
+    shieldDur: 3,
+    stunDur: 1.2,
+    weapon: "Iron-Bound Deck Shield",
+    skillName: "Brace & Bash",
+    skillDesc: "Grants 32 shield for each alive ally (3s) and interrupts a charging enemy."
+  },
+  maya: {
+    id: "maya",
+    name: "Capt. Maya",
+    role: "Backline Marksman",
+    avatar: "assets/maya-avatar.webp",
+    full: "assets/maya.webp",
+    maxHp: 110,
+    atk: 16,
+    enGain: 12,
+    weapon: "Harpoon Launcher",
+    skillName: "Triple Harpoon",
+    skillDesc: "Fires 3 heavy harpoons in rapid succession for 3 x 18 DMG (54 total)."
+  }
+};
+
+const RECIPE = { meat: 2, produce: 1, price: 45 };
+const PROJECT_COST = { wood: 60, coins: 140, durationMs: 4000 };
+
+const defaultState = () => ({
+  scene: "outpost",
+  campLv: 1,
+  popCurrent: 2,
+  popMax: 4,
+  wood: 42,
+  produce: 18,
+  water: 35,
+  coins: 120,
+  meat: 0,
+  burgers: 0,
+  huntWon: false,
+  cookedOnce: false,
+  soldOnce: false,
+  chapter1Claimed: false,
+  purifierCollected: false,
+  mailUnread: true,
+  deckRepairStart: null,
+  deckRestored: false,
+  cooking: false,
+  selectedMapNode: "outpost",
+  revealedIngredientSource: false,
+  muted: false,
+  attempt: 0
+});
+
+let state = loadState();
 let currentPanel = null;
 let panelLocked = false;
-let returnFocus = null;
-let artRequest = null;
-let audioContext;
-let noiseBuffer;
+let artPromise = null;
+let cookingRun = null;
+let audioCtx = null;
+let repairInterval = null;
 
-stage.dataset.icon = params.get("icon") === "v1" ? "v1" : "v2";
-stage.dataset.labels = params.get("labels") === "1" ? "1" : "0";
-new ResizeObserver(() => {
-  stage.style.setProperty("--scale", viewport.getBoundingClientRect().width / HarpoonHunt.width);
-}).observe(viewport);
-
-function icon(name) {
-  return `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
-}
-
-function item(name, description = "") {
-  const file = { meat: "meat.svg", burger: "burger.svg" }[name] ?? `item-${name}.webp`;
-  return `<img src="assets/${file}" alt="${description}">`;
-}
-
-function sound(name) {
-  if (settings.muted || !audioContext || audioContext.state !== "running") return;
-  const at = audioContext.currentTime;
-  const tones = {
-    tap: [[410, 260, .055, .042]],
-    shot: [[540, 110, .19, .13]],
-    miss: [[175, 64, .17, .10]],
-    hit: [[145, 57, .23, .19], [550, 220, .095, .10]],
-    crit: [[177, 50, .31, .22], [1040, 360, .15, .12]],
-    swell: [[93, 44, .28, .15]],
-    loot: [[523, 523, .23, .13], [659, 659, .25, .12, .085], [784, 784, .29, .14, .17]],
-    cook: [[132, 85, .38, .10]],
-    finish: [[659, 659, .21, .12], [784, 784, .23, .13, .08], [1047, 1047, .32, .13, .17]]
-  };
-  for (const [high, low, duration, volume, delay = 0] of tones[name] ?? []) {
-    const start = at + delay;
-    const oscillator = audioContext.createOscillator();
-    const gain = audioContext.createGain();
-    oscillator.type = name === "hit" || name === "crit" ? "triangle" : "sine";
-    oscillator.frequency.setValueAtTime(high, start);
-    oscillator.frequency.exponentialRampToValueAtTime(low, start + duration);
-    gain.gain.setValueAtTime(.001, start);
-    gain.gain.exponentialRampToValueAtTime(volume, start + .012);
-    gain.gain.exponentialRampToValueAtTime(.001, start + duration);
-    oscillator.connect(gain).connect(audioContext.destination);
-    oscillator.start(start);
-    oscillator.stop(start + duration);
+function loadState() {
+  if (params.get("screenshot") === "1") return defaultState();
+  try {
+    const raw = sessionStorage.getItem("flooded_city_03b_state");
+    if (!raw) return defaultState();
+    return { ...defaultState(), ...JSON.parse(raw) };
+  } catch {
+    return defaultState();
   }
-
-  const textures = {
-    shot: [.17, 1180, .09],
-    miss: [.17, 690, .1],
-    hit: [.2, 840, .12],
-    crit: [.24, 1240, .14],
-    swell: [.3, 510, .12],
-    cook: [.87, 2260, .12]
-  };
-  if (!(name in textures)) return;
-  if (!noiseBuffer) {
-    noiseBuffer = audioContext.createBuffer(1, audioContext.sampleRate, audioContext.sampleRate);
-    const samples = noiseBuffer.getChannelData(0);
-    for (let index = 0; index < samples.length; index += 1) samples[index] = 2 * Math.random() - 1;
-  }
-  const [duration, frequency, volume] = textures[name];
-  const source = audioContext.createBufferSource();
-  const filter = audioContext.createBiquadFilter();
-  const gain = audioContext.createGain();
-  source.buffer = noiseBuffer;
-  filter.type = "bandpass";
-  filter.frequency.value = frequency;
-  filter.Q.value = .85;
-  gain.gain.setValueAtTime(.001, at);
-  gain.gain.linearRampToValueAtTime(volume, at + .02);
-  gain.gain.exponentialRampToValueAtTime(.001, at + duration);
-  source.connect(filter).connect(gain).connect(audioContext.destination);
-  source.start(at, Math.random() * (1 - duration), duration);
 }
 
-function unlockAudio() {
-  if (settings.muted) return;
-  if (!audioContext) {
-    const Audio = window.AudioContext || window.webkitAudioContext;
-    if (!Audio) return;
-    try { audioContext = new Audio(); } catch { return; }
-  }
-  if (audioContext.state === "suspended") audioContext.resume().catch(() => {});
+function saveState() {
+  if (params.get("screenshot") === "1") return;
+  try {
+    sessionStorage.setItem("flooded_city_03b_state", JSON.stringify(state));
+  } catch {}
 }
 
-function updateSoundButtons() {
-  const button = byId("battle-sound").closest("button");
-  button.setAttribute("aria-label", settings.muted ? "Unmute sound" : "Mute sound");
-  button.setAttribute("aria-pressed", String(!settings.muted));
-  byId("battle-sound").setAttribute("href", settings.muted ? "#i-mute" : "#i-sound");
-  const menuButton = byId("sound-setting");
-  if (!menuButton) return;
-  menuButton.innerHTML = `${icon(settings.muted ? "mute" : "sound")} Sound: ${settings.muted ? "Off" : "On"}`;
-  menuButton.setAttribute("aria-pressed", String(!settings.muted));
-}
-
-const inspect = byId("debug");
+// 调试/观测事件流
 const debugEnabled = params.get("debug") === "1";
-const session = { started: performance.now(), ended: null, first: null, offPath: 0, misses: 0, events: [] };
-const outpostRoute = new Set(["hunt", "dock", "kitchen", "bag", "quests"]);
-const returningRoute = new Set(["kitchen", "bag", "quests"]);
-
-function elapsed() {
-  return ((session.ended ?? performance.now()) - session.started) / 1000;
-}
-
-function inspectEvent(label) {
-  if (!debugEnabled) return;
-  session.events.push(`${elapsed().toFixed(1)}s  ${label}`);
-  if (session.events.length > 100) session.events.shift();
-  renderDebug();
+const sessionLog = { started: performance.now(), events: [] };
+function logEvent(name, detail = {}) {
+  const sec = ((performance.now() - sessionLog.started) / 1000).toFixed(1);
+  const line = `${sec}s ${name} ${Object.keys(detail).length ? JSON.stringify(detail) : ""}`.trim();
+  sessionLog.events.push(line);
+  if (sessionLog.events.length > 150) sessionLog.events.shift();
+  if (debugEnabled) renderDebug();
 }
 
 function renderDebug() {
   const toggle = byId("debug-toggle");
   const log = byId("debug-log");
-  toggle.textContent = `First: ${session.first ?? "—"} · Off-path ${session.offPath} · Miss ${session.misses} · ${elapsed().toFixed(1)}s`;
+  toggle.textContent = `03b · ${sessionLog.events.at(-1) ?? "ready"} · Lv.${state.campLv}`;
   if (log.hidden) return;
-  log.replaceChildren(...session.events.slice(-7).map((entry) => {
-    const line = document.createElement("div");
-    line.textContent = entry;
-    return line;
-  }));
+  log.replaceChildren(
+    ...sessionLog.events.slice(-8).map((t) => {
+      const div = document.createElement("div");
+      div.textContent = t;
+      return div;
+    })
+  );
 }
 
 if (debugEnabled) {
-  inspect.hidden = false;
+  byId("debug").hidden = false;
   renderDebug();
-  setInterval(renderDebug, 250);
-  stage.addEventListener("click", (event) => {
-    if (inspect.contains(event.target) || session.ended !== null) return;
-    const rect = stage.getBoundingClientRect();
-    const point = event.detail === 0 ? "keys" : `${Math.round((event.clientX - rect.left) / rect.width * 100)},${Math.round((event.clientY - rect.top) / rect.height * 100)}%`;
-    const action = event.target.closest("[data-action]")?.dataset.action ?? (event.target === target ? "aim" : "background");
-    session.first ??= `${action} ${point}`;
-    if (state.scene === "outpost" && !currentPanel && !state.cooking) {
-      const route = state.meat >= 2 ? returningRoute : outpostRoute;
-      if (!route.has(action)) session.offPath += 1;
-    }
-    inspectEvent(`${action} ${point}`);
-  }, true);
 }
 
-function updateInventory(animatedResource) {
-  document.querySelectorAll("[data-meat]").forEach((element) => { element.textContent = state.meat; });
-  document.querySelectorAll("[data-produce]").forEach((element) => { element.textContent = state.produce; });
-  document.querySelectorAll("[data-coins]").forEach((element) => { element.textContent = state.coins; });
-  outpost.classList.toggle("can-cook", canCook());
-  outpost.querySelector(".kitchen-name").textContent = state.cooking ? "Cooking…" : "Camp Kitchen";
-  if (animatedResource) {
-    const nodes = stage.querySelectorAll(`[data-${animatedResource}]`);
-    for (const node of nodes) {
-      node.classList.remove("resource-pop");
-      if (!reducedMotion.matches) {
-        node.getBoundingClientRect();
-        node.classList.add("resource-pop");
-      }
-    }
+// Web Audio合成轻量音效
+function unlockAudio() {
+  if (state.muted) return;
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try { audioCtx = new AC(); } catch { return; }
   }
+  if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+}
+
+function playSound(name) {
+  if (state.muted || !audioCtx || audioCtx.state !== "running") return;
+  const at = audioCtx.currentTime;
+  const tones = {
+    tap: [[420, 260, 0.05, 0.04]],
+    shot: [[520, 120, 0.14, 0.08]],
+    hit: [[150, 62, 0.16, 0.12]],
+    crit: [[190, 56, 0.24, 0.16], [980, 380, 0.12, 0.09]],
+    swell: [[94, 42, 0.28, 0.14]],
+    loot: [[523, 523, 0.18, 0.11], [659, 659, 0.2, 0.11, 0.07], [784, 784, 0.24, 0.12, 0.14]],
+    cook: [[140, 88, 0.32, 0.09]],
+    finish: [[659, 659, 0.18, 0.11], [784, 784, 0.2, 0.11, 0.07], [1047, 1047, 0.28, 0.12, 0.14]]
+  };
+  for (const [f1, f2, dur, vol, delay = 0] of tones[name] ?? []) {
+    const start = at + delay;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = name === "crit" || name === "hit" ? "triangle" : "sine";
+    osc.frequency.setValueAtTime(f1, start);
+    osc.frequency.exponentialRampToValueAtTime(f2, start + dur);
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.exponentialRampToValueAtTime(vol, start + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(start);
+    osc.stop(start + dur);
+  }
+}
+
+function icon(name) {
+  return `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+}
+
+function itemImg(name) {
+  const file = { meat: "meat.svg", burger: "burger.svg" }[name] ?? `item-${name}.webp`;
+  return `<img src="assets/${file}" alt="">`;
 }
 
 function canCook() {
-  return !state.cooking && !state.cooked && state.meat >= recipe.meat && state.produce >= recipe.produce;
+  return !state.cooking && state.meat >= RECIPE.meat && state.produce >= RECIPE.produce && state.burgers === 0;
 }
 
-function switchScene(name) {
-  state.scene = name;
-  stage.dataset.scene = name;
-  outpost.hidden = name !== "outpost";
-  battle.hidden = name !== "battle";
-  outpost.inert = name !== "outpost";
-  battle.inert = name !== "battle";
-  if (name === "outpost") {
-    hunt.stop();
-    outpost.querySelector(".dock").focus({ preventScroll: true });
+function canAffordRepair() {
+  return !state.deckRestored && state.deckRepairStart === null && state.wood >= PROJECT_COST.wood && state.coins >= PROJECT_COST.coins;
+}
+
+function isRepairing() {
+  return !state.deckRestored && state.deckRepairStart !== null;
+}
+
+function checkRepairProgress() {
+  if (!isRepairing()) return;
+  const elapsed = Date.now() - state.deckRepairStart;
+  if (elapsed >= PROJECT_COST.durationMs) {
+    state.deckRepairStart = null;
+    state.deckRestored = true;
+    state.campLv = 2;
+    state.popMax = 6;
+    saveState();
+    playSound("finish");
+    logEvent("east_deck_restored", { campLv: 2, popMax: 6 });
+    logEvent("crew_slot_unlocked", { slot: 3 });
+    updateUI("coins");
+    if (currentPanel === "build" || currentPanel === "project") showPanel("project");
+  } else if (currentPanel === "project" || currentPanel === "build") {
+    const rem = Math.max(0.1, (PROJECT_COST.durationMs - elapsed) / 1000).toFixed(1);
+    const btn = byId("repair-progress-label");
+    if (btn) btn.textContent = `Repairing East Deck… ${rem}s`;
   }
-  inspectEvent(name === "battle" ? "Set sail" : "Back at the outpost");
 }
 
-const hunt = new HarpoonHunt(byId("water"), target, {
-  health(value) {
-    const track = byId("boss-track");
-    track.style.setProperty("--hp", value / HarpoonHunt.maxHealth);
-    track.setAttribute("aria-valuenow", value);
-    byId("boss-value").textContent = `${value} / ${HarpoonHunt.maxHealth}`;
+function updateUI(popKey) {
+  document.querySelectorAll("[data-wood]").forEach((el) => (el.textContent = state.wood));
+  document.querySelectorAll("[data-produce]").forEach((el) => (el.textContent = state.produce));
+  document.querySelectorAll("[data-water]").forEach((el) => (el.textContent = state.water));
+  document.querySelectorAll("[data-coins]").forEach((el) => (el.textContent = state.coins));
+
+  if (popKey) {
+    document.querySelectorAll(`[data-${popKey}]`).forEach((el) => {
+      el.classList.remove("resource-pop");
+      el.getBoundingClientRect();
+      el.classList.add("resource-pop");
+    });
+  }
+
+  byId("camp-level-label").textContent = `Camp Lv.${state.campLv}`;
+  byId("camp-pop-label").textContent = `Crew ${state.popCurrent}/${state.popMax}`;
+  byId("mail-shortcut").hidden = !state.mailUnread;
+
+  // 主城底图切换
+  const worldImg = byId("world-img");
+  const expectedSrc = state.deckRestored ? "assets/outpost-restored.webp" : "assets/outpost-clean.webp";
+  if (!worldImg.getAttribute("src").endsWith(expectedSrc)) {
+    worldImg.setAttribute("src", expectedSrc);
+  }
+
+  // 建筑悬浮名牌状态
+  const deckEl = byId("bldg-deck");
+  deckEl.classList.toggle("restored", state.deckRestored);
+  if (state.deckRestored) {
+    byId("deck-title").textContent = "East Deck · Lv.1";
+    byId("deck-status").textContent = "Restored";
+    byId("deck-status").className = "bldg-status teal";
+  } else if (isRepairing()) {
+    byId("deck-title").textContent = "East Deck";
+    byId("deck-status").textContent = "Repairing…";
+    byId("deck-status").className = "bldg-status warm";
+  } else {
+    byId("deck-title").textContent = "East Deck";
+    byId("deck-status").textContent = "Repair Site";
+    byId("deck-status").className = "bldg-status warm";
+  }
+
+  byId("ws-status").textContent = state.deckRestored ? "Job done" : isRepairing() ? "Repairing…" : "Idle";
+  byId("purifier-status").textContent = state.purifierCollected ? "Collected" : "+4 Water";
+  byId("purifier-status").className = state.purifierCollected ? "bldg-status" : "bldg-status teal";
+
+  const kEl = byId("bldg-kitchen");
+  kEl.classList.toggle("can-cook", canCook());
+  const kStatus = byId("kitchen-status");
+  if (state.cooking) {
+    kStatus.textContent = "Cooking…";
+    kStatus.className = "bldg-status warm";
+  } else if (state.burgers > 0) {
+    kStatus.textContent = "Burger ready";
+    kStatus.className = "bldg-status teal";
+  } else if (canCook()) {
+    kStatus.textContent = "Ready to cook";
+    kStatus.className = "bldg-status teal";
+  } else {
+    kStatus.textContent = "Idle";
+    kStatus.className = "bldg-status";
+  }
+
+  byId("dock-status").textContent = state.huntWon ? "Haul secured" : "Boat ready";
+
+  // 章节任务条
+  const taskCopy = byId("task-copy");
+  const claimBtn = byId("task-claim-btn");
+  claimBtn.hidden = true;
+  if (!state.chapter1Claimed) {
+    const progress = (state.huntWon ? 1 : 0) + (state.soldOnce ? 1 : 0);
+    taskCopy.textContent = `Chapter 1 · Feed the Crew (${progress}/2)`;
+    if (progress === 2) claimBtn.hidden = false;
+  } else {
+    taskCopy.textContent = state.deckRestored
+      ? "Chapter 2 · Expand the Camp (1/1)"
+      : "Chapter 2 · Expand the Camp (0/1)";
+  }
+
+  byId("slot3-battle-note").textContent = state.deckRestored ? "Open slot" : "Camp Lv.2";
+}
+
+// 战斗实例
+const battle = new RaftSquadBattle(byId("water"), byId("battle-target"), {
+  state(info) {
+    byId("wave-pill").textContent = `Wave ${info.wave}/2`;
+    const m = String(Math.floor(info.remaining / 60)).padStart(2, "0");
+    const s = String(info.remaining % 60).padStart(2, "0");
+    byId("clock-pill").textContent = `${m}:${s}`;
+    byId("crew-hp-text").textContent = `${info.crewHp} / ${info.crewMax}`;
+    byId("crew-hp-fill").style.width = `${(info.crewHp / info.crewMax) * 100}%`;
+    byId("enemy-name-text").textContent = info.enemyName;
+    byId("enemy-hp-text").textContent = `${info.enemyHp} / ${info.enemyMax}`;
+    byId("enemy-hp-fill").style.width = `${(info.enemyHp / info.enemyMax) * 100}%`;
+
+    for (const h of info.heroes) {
+      const card = byId(`card-${h.id}`);
+      const ready = h.hp > 0 && h.energy >= 100;
+      card.classList.toggle("ready", ready);
+      card.classList.toggle("down", h.hp <= 0);
+      card.querySelector(".hero-ready-tag").hidden = !ready;
+      byId(`${h.id}-hp-bar`).style.width = `${(h.hp / h.maxHp) * 100}%`;
+      byId(`${h.id}-hp-num`).textContent = h.hp > 0 ? String(h.hp) : "Down";
+      byId(`${h.id}-en-bar`).style.width = `${Math.min(100, h.energy)}%`;
+      const shEl = byId(`${h.id}-shield-num`);
+      if (h.shield > 0) {
+        shEl.hidden = false;
+        shEl.textContent = `+${h.shield}`;
+      } else {
+        shEl.hidden = true;
+      }
+    }
   },
-  weapon(reloading) {
-    byId("weapon").classList.toggle("reloading", reloading);
-    byId("weapon-status").textContent = reloading ? "Reloading…" : "Ready";
+  syncControls(auto, speed) {
+    const aBtn = byId("btn-auto");
+    aBtn.textContent = auto ? "Auto On" : "Auto Off";
+    aBtn.classList.toggle("active", auto);
+    aBtn.setAttribute("aria-pressed", String(auto));
+    const sBtn = byId("btn-speed");
+    sBtn.textContent = `${speed}x`;
+    sBtn.classList.toggle("active", speed === 2);
+    sBtn.setAttribute("aria-pressed", String(speed === 2));
   },
-  cue(message, danger) {
-    const cue = byId("battle-callout");
-    cue.classList.toggle("danger", danger);
-    cue.textContent = message;
+  callout(msg, danger) {
+    const el = byId("battle-callout");
+    el.textContent = msg;
+    el.classList.toggle("danger", Boolean(danger));
   },
-  result(message) {
-    if (message === "Miss") session.misses += 1;
-    inspectEvent(message);
+  flashDamage() {
+    const v = byId("damage-vignette");
+    v.classList.add("flash");
+    setTimeout(() => v.classList.remove("flash"), 160);
   },
-  sound,
-  win: winHunt
+  sound: playSound,
+  event: logEvent,
+  win() {
+    if (!state.huntWon) {
+      state.huntWon = true;
+      state.meat += 2;
+      saveState();
+    }
+    playSound("loot");
+    showPanel("huntSuccess");
+  },
+  fail(reason) {
+    showPanel("huntFail", reason);
+  }
 });
 
-function artReady() {
-  artRequest ??= hunt.load().then(() => true, () => {
-    artRequest = null;
+function preloadArt() {
+  artPromise ??= battle.load().then(() => true, () => {
+    artPromise = null;
     return false;
   });
-  return artRequest;
+  return artPromise;
 }
 
-function cta(label, action, symbol) {
-  return `<button class="cta" type="button" data-action="${action}">${symbol ? icon(symbol) : ""}${label}</button>`;
-}
+// 面板渲染定义
+const cardHtml = (inner) => `<div class="card-content stack">${inner}</div>`;
+const factRow = (vis, label, val) => `<div class="fact">${vis}<span>${label}</span><strong>${val}</strong></div>`;
 
-function card(content, className = "") {
-  return `<div class="card-content stack ${className}">${content}</div>`;
-}
-
-function fact(visual, label, value, className = "") {
-  return `<div class="fact ${className}">${visual}<span>${label}</span><strong>${value}</strong></div>`;
-}
-
-function message(title, text) {
-  return `<article class="message"><strong>${title}</strong><p>${text}</p></article>`;
-}
-
-function cover(asset, className = "", tag = "") {
-  return `<div class="cover ${className}"><img src="assets/${asset}.webp" alt="">${tag ? `<span class="location-tag">${icon("pin")}${tag}</span>` : ""}</div>`;
-}
-
-function profile(showName = false) {
-  return card(`
-    <div class="profile-art">
-      <img class="profile-backdrop" src="assets/plaza.webp" alt="">
-      <img class="profile-maya" src="assets/maya.webp" alt="Capt. Maya with her harpoon launcher and skillet">
-      <div class="profile-rank"><b>LV. 4</b><span>OUTPOST CAPTAIN</span></div>
+function buildExpeditionContent() {
+  const locked = state.huntWon;
+  return cardHtml(`
+    <div class="cover"><img src="assets/hunt-scene-squad.webp" alt="Rook and Maya raft squad"><span class="location-tag">${icon("map")}Sunken Plaza</span></div>
+    <h3>Sunken Plaza — Armored Croc</h3>
+    <div class="facts">
+      ${factRow(icon("crew"), "Squad", "Rook & Maya (Slot 3 Locked)")}
+      ${factRow(itemImg("meat"), "First-Clear Reward", state.huntWon ? "Claimed (+2 Croc Meat)" : "+2 Croc Meat")}
     </div>
-    <div class="profile-intro">
-      <h3>${showName ? "Capt. Maya" : "Hunter & Cook"}</h3>
-      <p>Maya scouts the flooded streets for fresh supplies and brings every haul back to the crew’s table.</p>
-    </div>
-    <dl class="profile-skills" aria-label="Abilities">
-      <div>${icon("harpoon")}<dt>Harpoon Mastery <small>Lv. 1</small></dt><dd>35 DMG · 60 CRIT</dd></div>
-      <div>${icon("pan")}<dt>Camp Cooking <small>Lv. 1</small></dt><dd>+${recipe.coins} Coins / dish</dd></div>
-      <div>${icon("pin")}<dt>Trait</dt><dd>Sunken Plaza Recon</dd></div>
-    </dl>
-    <section class="profile-gear" aria-label="Equipped gear">
-      <h4>Equipped Gear</h4>
-      <ul>
-        <li>${icon("harpoon")}Harpoon Launcher</li>
-        <li>${icon("pan")}Cast-Iron Skillet</li>
-      </ul>
-    </section>
-  `, "profile-card");
+    ${locked
+      ? `<div class="message"><strong>Haul secured</strong><p>Fresh Croc Meat is back at the Camp Kitchen for tonight's dinner.</p></div>`
+      : `<button class="cta" type="button" data-action="sail">${icon("sail")}SET SAIL</button>`}
+  `);
 }
 
-function recipeArt() {
-  return `<div class="recipe-art">${item("burger", "Grilled Croc Burger")}</div>`;
+function buildSeaMapContent() {
+  const sel = state.selectedMapNode;
+  let detail = "";
+  if (sel === "outpost") {
+    detail = `<div class="message"><strong>Outpost (Home)</strong><p>Camp Lv.${state.campLv} · Tap Sunken Plaza across the channel to scout crocodile territory.</p></div>`;
+  } else if (sel === "plaza") {
+    detail = `
+      <div class="message"><strong>Sunken Plaza</strong><p>Armored Croc & Marsh Crocs · Reward: +2 Croc Meat</p></div>
+      <button class="cta" type="button" data-action="expedition">${icon("sail")}View Expedition</button>
+    `;
+  } else {
+    detail = `<div class="message"><strong>North Channel (Locked)</strong><p>Fogged frontier waters. Requires Camp Lv.3 to navigate.</p></div>`;
+  }
+
+  return cardHtml(`
+    <div class="sea-map-wrap">
+      <img src="assets/sea-map-clean.webp" alt="Flooded District Sea Map">
+      <svg class="sea-routes" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <path d="M 26 69 Q 45 55 63.5 42" fill="none" stroke="#f6c765" stroke-width="1.2" stroke-dasharray="2.5 2.5"/>
+      </svg>
+      <button class="map-node ${sel === "outpost" ? "selected" : ""}" style="left:26%;top:69%;" type="button" data-action="map-node" data-node="outpost">Outpost</button>
+      <button class="map-node ${sel === "plaza" ? "selected" : ""}" style="left:63.5%;top:42%;" type="button" data-action="map-node" data-node="plaza">Sunken Plaza</button>
+      <button class="map-node locked ${sel === "north" ? "selected" : ""}" style="left:82%;top:20%;" type="button" data-action="map-node" data-node="north">North Channel</button>
+    </div>
+    ${detail}
+  `);
+}
+
+function buildProjectContent() {
+  const thumb = state.deckRestored ? "assets/east-deck-restored.webp" : "assets/east-deck-damaged.webp";
+  const woodOk = state.wood >= PROJECT_COST.wood;
+  const coinsOk = state.coins >= PROJECT_COST.coins;
+  let actionHtml = "";
+  if (state.deckRestored) {
+    actionHtml = `<div class="message"><strong class="green">East Deck Restored!</strong><p>Camp Lv.2 reached · Crew capacity increased to 6 · Squad Slot 3 unlocked.</p></div>`;
+  } else if (isRepairing()) {
+    const rem = Math.max(0.1, (PROJECT_COST.durationMs - (Date.now() - state.deckRepairStart)) / 1000).toFixed(1);
+    actionHtml = `<button class="cta" id="repair-progress-label" type="button" disabled>Repairing East Deck… ${rem}s</button>`;
+  } else if (canAffordRepair()) {
+    actionHtml = `<button class="cta" type="button" data-action="repair-deck">${icon("build")}Repair East Deck</button>`;
+  } else {
+    const needWood = Math.max(0, PROJECT_COST.wood - state.wood);
+    const needCoins = Math.max(0, PROJECT_COST.coins - state.coins);
+    const gaps = [];
+    if (needWood > 0) gaps.push(`${needWood} more Wood (from Chapter 1 reward)`);
+    if (needCoins > 0) gaps.push(`${needCoins} more Coins (from selling food)`);
+    actionHtml = `<div class="message"><strong class="warm">Missing materials</strong><p>Need ${gaps.join(" and ")}.</p></div>`;
+  }
+
+  return cardHtml(`
+    <div class="cover"><img src="${thumb}" alt="East Deck"><span class="location-tag">${icon("build")}East Deck</span></div>
+    <h3>${state.deckRestored ? "East Deck · Restored" : "Repair East Deck"}</h3>
+    <div class="facts">
+      ${factRow(icon("star"), "Camp Upgrade", state.deckRestored ? "Camp Lv.2 (Active)" : "Camp Lv.1 → Lv.2")}
+      ${factRow(icon("crew"), "Capacity", state.deckRestored ? "2/6 · Slot 3 Open" : "2/4 → 2/6 · Unlock Slot 3")}
+      ${factRow(itemImg("wood"), "Wood Needed", `${state.wood} / ${PROJECT_COST.wood}${woodOk ? " ✓" : ""}`)}
+      ${factRow(itemImg("coins"), "Coins Needed", `${state.coins} / ${PROJECT_COST.coins}${coinsOk ? " ✓" : ""}`)}
+    </div>
+    ${actionHtml}
+  `);
+}
+
+function buildCrewContent() {
+  const r = CREW_DEFS.rook;
+  const m = CREW_DEFS.maya;
+  const slot3 = state.deckRestored
+    ? `<div class="crew-slot-card"><div class="slot-empty-thumb">${icon("crew")}</div><div class="crew-meta"><h4>Slot 3 · Open Slot</h4><p>Unlocked at Camp Lv.2. No crew assigned yet.</p></div></div>`
+    : `<div class="crew-slot-card"><div class="slot-empty-thumb">${icon("lock")}</div><div class="crew-meta"><h4>Slot 3 · Locked</h4><p>Requires Camp Lv.2 · Restore East Deck.</p></div></div>`;
+
+  return cardHtml(`
+    <div class="crew-slot-card">
+      <img src="${r.avatar}" alt="Rook">
+      <div class="crew-meta">
+        <h4>1 · ${r.name}</h4>
+        <p>${r.role} · HP ${r.maxHp} · 6 DMG/s</p>
+        <p>${r.skillName}: ${r.skillDesc}</p>
+        <div class="tag-row"><span class="mini-pill gold">${r.weapon}</span><button class="mini-pill" type="button" data-action="hero-detail" data-hero="rook">Full Bio</button></div>
+      </div>
+    </div>
+    <div class="crew-slot-card">
+      <img src="${m.avatar}" alt="Capt. Maya">
+      <div class="crew-meta">
+        <h4>2 · ${m.name}</h4>
+        <p>${m.role} · HP ${m.maxHp} · 16 DMG/s</p>
+        <p>${m.skillName}: ${m.skillDesc}</p>
+        <div class="tag-row"><span class="mini-pill gold">${m.weapon}</span><button class="mini-pill" type="button" data-action="hero-detail" data-hero="maya">Full Bio</button></div>
+      </div>
+    </div>
+    ${slot3}
+  `);
+}
+
+function buildHeroDetail(heroId) {
+  const h = CREW_DEFS[heroId];
+  return cardHtml(`
+    <div class="cover" style="aspect-ratio:1.15;background:#143d49;"><img src="${h.full}" style="object-fit:contain;" alt="${h.name}"></div>
+    <h3>${h.name} · ${h.role}</h3>
+    <div class="facts">
+      ${factRow(icon("shield"), "Health", `${h.maxHp} HP`)}
+      ${factRow(icon("harpoon"), "Auto Attack", `${h.atk} DMG / sec`)}
+      ${factRow(icon("star"), "Ultimate", `${h.skillName} (+${h.enGain} EN/sec)`)}
+    </div>
+    <div class="message"><strong>${h.skillName}</strong><p>${h.skillDesc}</p></div>
+    <button class="secondary" type="button" data-action="crew">Back to Crew</button>
+  `);
+}
+
+function buildKitchenContent() {
+  if (state.burgers > 0) {
+    return cardHtml(`
+      <div class="recipe-art"><img src="assets/burger.svg" alt="Grilled Croc Burger"></div>
+      <h3>Grilled Croc Burger Ready!</h3>
+      <p>Serve this dish to earn Coins for the camp expansion.</p>
+      <button class="cta" type="button" data-action="sell">${itemImg("coins")}Sell for ${RECIPE.price} Coins</button>
+    `);
+  }
+  if (canCook()) {
+    return cardHtml(`
+      <div class="recipe-art"><img src="assets/burger.svg" alt="Grilled Croc Burger"></div>
+      <h3>Grilled Croc Burger</h3>
+      <div class="facts">
+        ${factRow(itemImg("meat"), "2x Croc Meat", `${state.meat} / ${RECIPE.meat}`)}
+        ${factRow(itemImg("produce"), "1x Produce", `${state.produce} / ${RECIPE.produce}`)}
+        ${factRow(itemImg("coins"), "Sale Price", `+${RECIPE.price} Coins`)}
+      </div>
+      <button class="cta" type="button" data-action="cook">${icon("pan")}COOK NOW</button>
+    `);
+  }
+  const sourceBox = state.revealedIngredientSource
+    ? `<div class="message"><strong>Ingredient Sources</strong><p>Croc Meat can be hunted at Sunken Plaza across the channel.</p></div>
+       <button class="secondary" type="button" data-action="view-plaza-map">${icon("map")}View on Map</button>`
+    : `<button class="secondary" type="button" data-action="ingredient-sources">Ingredient Sources</button>`;
+
+  return cardHtml(`
+    <div class="recipe-art"><img src="assets/burger.svg" alt="Grilled Croc Burger"></div>
+    <h3>Grilled Croc Burger</h3>
+    <div class="facts">
+      ${factRow(itemImg("meat"), "2x Croc Meat", `${state.meat} / ${RECIPE.meat}`)}
+      ${factRow(itemImg("produce"), "1x Produce", `${state.produce} / ${RECIPE.produce}`)}
+      ${factRow(itemImg("coins"), "Sale Price", `+${RECIPE.price} Coins`)}
+    </div>
+    <p class="warm">${state.soldOnce ? "Served tonight's special! Fresh meat needed for another batch." : "Out of Croc Meat (0 / 2). Bring back fresh meat to fire up the grill."}</p>
+    ${sourceBox}
+  `);
 }
 
 const panels = {
-  profile: () => ["Capt. Maya", profile()],
-  quests: () => ["Quests", card(message("Dinner for the Crew", state.cooked ? "Complete! The crew is eating well tonight." : "Cook a Grilled Croc Burger in the Camp Kitchen."))],
-  settings: () => ["Settings", card('<button class="secondary" type="button" id="sound-setting" data-action="sound" aria-pressed="true"></button>')],
-  gift: () => ["Supply Drop", card(message("Next delivery", "No crates to open right now. The traders are still out on the water."))],
-  mail: () => ["Mail", card(message("From the dock crew", "Welcome aboard, Captain. The outpost is ready for you."))],
-  daily: () => ["Daily Log", card(fact(icon("check"), "Outpost check-in", "Day 1") + message("Today's entry", "The water is calm around camp. Sunken Plaza is another story."))],
-  map: () => ["Flooded District", card(`${cover("map-view", "", "Your outpost")}${fact(icon("pin"), "Current location", "Outpost")}${fact(icon("pin"), "Across the channel", "Sunken Plaza")}`)],
-  build: () => ["Build", card(`${cover("workshop", "", "Outpost workshop")}${message("Workshop plans", "The crew is gathering materials for the next platform upgrade.")}${fact(item("wood"), "Wood for the upgrade", "42 / 60")}`)],
-  bag: () => ["Cargo Bag", card(`<div class="facts">
-    ${fact(item("meat"), "Croc Meat", state.cooked ? "0" : `${state.meat} / ${recipe.meat}`, "compact")}
-    ${fact(item("wood"), "Wood", "42", "compact")}
-    ${fact(item("produce"), "Produce", state.produce, "compact")}
-    ${fact(item("water"), "Water", "35", "compact")}
-    ${fact(item("coins"), "Coins", state.coins, "compact")}
-  </div>${state.meat < 2 && !state.cooked ? "<p>Need 2 Croc Meat for tonight’s special.</p>" : ""}`)],
-  crew: () => ["Crew", profile(true)],
-  kitchen: () => {
-    const needIngredients = state.meat < recipe.meat ? "Out of Croc Meat (0 / 2). Bring back fresh meat to fire up the grill." : "You need 1 Produce to cook this recipe.";
-    return ["Camp Kitchen", card(`
-      ${recipeArt()}<h3>Grilled Croc Burger</h3>
+  profile: () => [
+    `Camp Lv.${state.campLv}`,
+    cardHtml(`
       <div class="facts">
-        ${fact(item("meat"), `${recipe.meat}x Croc Meat`, state.cooked ? "Used" : `${state.meat} / ${recipe.meat}`, "compact")}
-        ${fact(item("produce"), `${recipe.produce}x Produce`, state.cooked ? "Used" : `${state.produce} / ${recipe.produce}`, "compact")}
-        ${fact(item("coins"), "Cooking reward", `+${recipe.coins} Coins`, "compact")}
+        ${factRow(icon("crew"), "Camp Population", `${state.popCurrent} / ${state.popMax}`)}
+        ${factRow(icon("star"), "Squad Slots", state.deckRestored ? "2 Active · 1 Open" : "2 Active · 1 Locked")}
       </div>
-      ${canCook() ? cta("COOK NOW", "cook", "pan") : `<p class="${state.cooked ? "green" : "warm"}">${state.cooked ? "Dinner is served!" : needIngredients}</p>`}
-    `, "recipe")];
+      ${buildHeroDetail("maya")}
+    `)
+  ],
+  more: () => [
+    "Camp Menu",
+    cardHtml(`
+      <button class="secondary" type="button" data-action="sound">${icon(state.muted ? "mute" : "sound")}Sound: ${state.muted ? "Off" : "On"}</button>
+      <button class="secondary" type="button" data-action="mail">${icon("mail")}Mail${state.mailUnread ? " (1 Unread)" : ""}</button>
+      <button class="secondary" type="button" data-action="supplies">${icon("bag")}Supplies & Shop</button>
+      ${debugEnabled ? `<button class="secondary" type="button" data-action="restart">Reset Session (QA)</button>` : ""}
+    `)
+  ],
+  mail: () => {
+    state.mailUnread = false;
+    saveState();
+    updateUI();
+    return [
+      "Mail",
+      cardHtml(`<div class="message"><strong>Welcome aboard, Captain</strong><p>The floating outpost is moored and ready. Watch the water outside the channel and keep the crew fed.</p></div>`)
+    ];
   },
-  cooking: () => ["Camp Kitchen · Cooking", card(`
-    <div class="cooking-ingredients">
-      <span>${item("meat")} ${recipe.meat}x Croc Meat</span>
-      <span>${item("produce")} ${recipe.produce}x Produce</span>
-    </div>
-    <button class="skillet-stage" id="skillet-stage" type="button" data-action="flip" data-phase="sear"
-      aria-label="Flip the fillets" aria-describedby="pan-tip" disabled>
-      ${byId("cooking-art").innerHTML}
-    </button>
-    <div class="cooking-readout">
-      <strong id="cooking-status" role="status">${cookingPhases[0].label}</strong>
-      <progress id="cooking-progress" max="3200" value="0" aria-label="Cooking progress">0%</progress>
-      <p id="pan-tip">Tap the skillet to flip the fillets.</p>
-    </div>
-  `, "cooking-card"), true],
-  expedition: () => ["Hunt Expedition", card(`
-    ${cover("hunt-scene", "hunt-art", "Sunken Plaza")}
-    <h3>Sunken Plaza — Armored Croc</h3>
-    <div class="facts">
-      ${fact(icon("harpoon"), "Weapon", "Harpoon Launcher")}
-      ${fact(item("meat"), "Reward", "+2 Croc Meat")}
-    </div>
-    <p id="art-error" class="warm" role="status" hidden>The hunt couldn't load. Try setting sail again.</p>
-    ${cta("SET SAIL", "sail", "sail")}
-  `)],
-  stocked: () => ["Hunt Expedition", card(`
-    ${cover("hunt-scene", "hunt-art", "Sunken Plaza")}
-    ${message("Haul secured", "There’s fresh Croc Meat for tonight’s dinner.")}
-  `)],
-  retreat: () => ["Leave the hunt?", card(`
-    <p>You’ll return to the outpost without this hunt’s catch.</p>
-    <div class="actions"><button class="secondary" type="button" data-action="close">KEEP HUNTING</button>${cta("RETREAT", "retreat")}</div>
-  `)],
-  success: () => ["HUNT SUCCESS!", card(`
-    <div class="trophy">${icon("star")}${item("meat", "Croc Meat")}${icon("star")}</div>
-    <div class="reward-copy">+2 Croc Meat</div>
-    <p>The Armored Croc has been driven out of Sunken Plaza.</p>
-    ${cta("RETURN TO OUTPOST", "return", "sail")}
-  `, "center"), true],
-  complete: () => ["First Loop Demo Complete", card(`
-    ${recipeArt()}<h3>Grilled Croc Burger</h3>
-    <p>Fresh off the grill. Dinner is served!</p>
-    <div class="coin-win">${item("coins")} +${recipe.coins} Coins</div>
-    ${cta("PLAY AGAIN", "restart")}
-  `, "center"), true]
+  supplies: () => [
+    "Supplies",
+    cardHtml(`<div class="message"><strong>Trading Post Closed</strong><p>Supply ships are anchored outside the channel until Chapter 2 wraps up.</p></div>`)
+  ],
+  quests: () => {
+    if (!state.chapter1Claimed) {
+      const s1 = state.huntWon ? "✓" : "0/1";
+      const s2 = state.soldOnce ? "✓" : "0/1";
+      const done = state.huntWon && state.soldOnce;
+      return [
+        "Chapter 1 · Feed the Crew",
+        cardHtml(`
+          <div class="facts">
+            ${factRow(itemImg("meat"), "Bring back 2 Croc Meat", s1)}
+            ${factRow(itemImg("burger"), "Sell 1 Grilled Croc Burger", s2)}
+          </div>
+          ${done
+            ? `<button class="cta" type="button" data-action="claim">${itemImg("wood")}Claim +18 Wood</button>`
+            : `<p>Complete both steps to earn +18 Wood for expanding the camp.</p>`}
+        `)
+      ];
+    }
+    return [
+      "Chapter 2 · Expand the Camp",
+      cardHtml(`
+        <div class="facts">
+          ${factRow(icon("build"), "Restore the East Deck", state.deckRestored ? "✓ Complete" : "0/1")}
+        </div>
+        ${state.deckRestored
+          ? `<div class="message"><strong class="green">East Deck restored!</strong><p>The camp grew to Lv.2 and unlocked Squad Slot 3.</p></div>`
+          : `<button class="cta" type="button" data-action="project">${icon("build")}View Project</button>`}
+      `)
+    ];
+  },
+  map: () => ["Sea Map", buildSeaMapContent()],
+  build: () => [
+    "Build & Projects",
+    cardHtml(`
+      <div class="project-card">
+        <img src="${state.deckRestored ? "assets/east-deck-restored.webp" : "assets/east-deck-damaged.webp"}" alt="East Deck">
+        <div class="project-meta">
+          <h4>East Deck ${state.deckRestored ? "· Restored" : ""}</h4>
+          <p>Wood ${state.wood}/${PROJECT_COST.wood} · Coins ${state.coins}/${PROJECT_COST.coins}</p>
+          <div class="tag-row"><button class="mini-pill gold" type="button" data-action="project">${state.deckRestored ? "View" : "Open Project"}</button></div>
+        </div>
+      </div>
+      <div class="project-card">
+        <img src="assets/workshop-clean.webp" alt="Workshop">
+        <div class="project-meta"><h4>Workshop · Lv.1</h4><p>${state.deckRestored ? "East Deck job complete." : "Ready to repair East Deck."}</p></div>
+      </div>
+      <div class="project-card">
+        <img src="assets/north-ruins-clean.webp" alt="North Ruins">
+        <div class="project-meta"><h4>North Ruins</h4><p>Requires Camp Lv.3.</p></div>
+      </div>
+    `)
+  ],
+  project: () => ["Camp Expansion", buildProjectContent()],
+  workshop: () => [
+    "Workshop · Lv.1",
+    cardHtml(`
+      <div class="cover"><img src="assets/workshop-clean.webp" alt="Workshop"><span class="location-tag">${icon("build")}Workshop</span></div>
+      <p>Assign repairs for floating platforms here.</p>
+      <button class="cta" type="button" data-action="project">${icon("build")}Inspect East Deck Project</button>
+    `)
+  ],
+  purifier: () => [
+    "Water Purifier · Lv.1",
+    cardHtml(`
+      <div class="cover"><img src="assets/purifier-clean.webp" alt="Water Purifier"><span class="location-tag">${icon("star")}Purifier</span></div>
+      <div class="facts">${factRow(itemImg("water"), "Stored Clean Water", state.purifierCollected ? "0 (Collected)" : "+4 Ready")}</div>
+      ${state.purifierCollected
+        ? `<p>Filter tank is empty for this session. Upgrade unlocks at Camp Lv.2.</p>`
+        : `<button class="cta" type="button" data-action="collect-water">${itemImg("water")}Collect +4 Water</button>`}
+    `)
+  ],
+  ruins: () => [
+    "North Ruins",
+    cardHtml(`
+      <div class="cover"><img src="assets/north-ruins-clean.webp" alt="North Ruins"></div>
+      <div class="message"><strong>Locked Territory</strong><p>Requires Camp Lv.3 to clear the mist and anchor new platforms.</p></div>
+    `)
+  ],
+  bag: () => [
+    "Cargo Bag",
+    cardHtml(`
+      <div class="facts">
+        ${factRow(itemImg("wood"), "Wood", state.wood)}
+        ${factRow(itemImg("produce"), "Produce", state.produce)}
+        ${factRow(itemImg("water"), "Water", state.water)}
+        ${factRow(itemImg("coins"), "Coins", state.coins)}
+        ${factRow(itemImg("meat"), "Croc Meat", state.meat)}
+        ${factRow(itemImg("burger"), "Grilled Burger", state.burgers)}
+      </div>
+      ${state.meat < 2 && !state.huntWon ? `<div class="message"><strong>Need Croc Meat</strong><p>Hunted from Sunken Plaza in the surrounding waters.</p></div>` : ""}
+    `)
+  ],
+  crew: () => ["Crew Roster", buildCrewContent()],
+  heroDetail: (id) => [CREW_DEFS[id].name, buildHeroDetail(id)],
+  kitchen: () => ["Camp Kitchen · Lv.1", buildKitchenContent()],
+  cooking: () => [
+    "Camp Kitchen · Cooking",
+    cardHtml(`
+      <div class="cooking-ingredients">
+        <span>${itemImg("meat")} 2x Croc Meat</span>
+        <span>${itemImg("produce")} 1x Produce</span>
+      </div>
+      <button class="skillet-stage" id="skillet-stage" type="button" data-action="flip" data-phase="sear" disabled>
+        ${byId("cooking-art").innerHTML}
+      </button>
+      <div class="cooking-readout">
+        <strong id="cooking-status" role="status">Searing Croc Fillet…</strong>
+        <progress id="cooking-progress" max="2800" value="0"></progress>
+        <p id="pan-tip">Tap the skillet to flip the fillets.</p>
+      </div>
+    `),
+    true
+  ],
+  expedition: () => ["Hunt Expedition", buildExpeditionContent()],
+  retreat: () => [
+    "Leave the hunt?",
+    cardHtml(`
+      <p>You'll return to the outpost without this hunt's catch.</p>
+      <div class="actions"><button class="secondary" type="button" data-action="close">KEEP FIGHTING</button><button class="cta" type="button" data-action="retreat">RETREAT</button></div>
+    `)
+  ],
+  huntSuccess: () => [
+    "Hunt Complete!",
+    cardHtml(`
+      <div class="trophy">${icon("star")}${itemImg("meat")}${icon("star")}</div>
+      <div class="reward-copy">+2 Croc Meat</div>
+      <p>The Armored Croc has been driven out of Sunken Plaza.</p>
+      <button class="cta" type="button" data-action="return-camp">${icon("sail")}Return to Camp</button>
+    `),
+    true
+  ],
+  huntFail: (reason) => [
+    reason === "timeout" ? "Time Expired" : "Squad Overwhelmed",
+    cardHtml(`
+      <p>${reason === "timeout" ? "The 60s battle timer ran out before clearing the wave." : "Both heroes went down. Try triggering Rook's shield when the croc charges!"}</p>
+      <div class="actions">
+        <button class="secondary" type="button" data-action="retreat">Return to Camp</button>
+        <button class="cta" type="button" data-action="retry-battle">RETRY</button>
+      </div>
+    `),
+    true
+  ],
+  slot3Info: () => [
+    "Squad Slot 3",
+    cardHtml(`
+      <div class="message"><strong>${state.deckRestored ? "Open Slot" : "Locked Slot"}</strong><p>${state.deckRestored ? "Camp Lv.2 reached! Slot 3 is open for future crew recruitment." : "Restore the East Deck in Camp to reach Camp Lv.2 and unlock Squad Slot 3."}</p></div>
+    `)
+  ]
 };
 
-function showPanel(name) {
-  const [title, content, locked] = panels[name]();
-  if (currentPanel === null) returnFocus = document.activeElement;
+function showPanel(name, arg) {
+  const [title, content, locked] = panels[name](arg);
   currentPanel = name;
   panelLocked = Boolean(locked);
   layer.dataset.panel = name;
   byId("panel-content").innerHTML = `
     <header class="panel-head">
       <h2 id="panel-title">${title}</h2>
-      ${locked ? "" : `<button class="round close" type="button" data-action="close" aria-label="Close ${title}">${icon("close")}</button>`}
+      ${locked ? "" : `<button class="close" type="button" data-action="close" aria-label="Close ${title}">${icon("close")}</button>`}
     </header>${content}`;
   layer.hidden = false;
   outpost.inert = true;
-  battle.inert = true;
-  hunt.pause(true);
+  battleEl.inert = true;
+  battle.pause(true);
   panel.scrollTop = 0;
   panel.focus({ preventScroll: true });
-  updateSoundButtons();
 }
 
-function closePanel(restoreFocus = true) {
+function closePanel() {
   currentPanel = null;
   panelLocked = false;
   layer.hidden = true;
-  outpost.inert = state.scene !== "outpost" || state.cooking;
-  battle.inert = state.scene !== "battle";
-  hunt.pause(false);
-  if (restoreFocus && returnFocus instanceof HTMLElement) returnFocus.focus({ preventScroll: true });
-  returnFocus = null;
+  outpost.inert = state.scene !== "outpost";
+  battleEl.inert = state.scene !== "battle";
+  battle.pause(false);
 }
 
-async function sail(button) {
-  if (button.disabled) return;
-  const original = button.innerHTML;
-  button.disabled = true;
-  button.textContent = "Launching…";
-  byId("art-error").hidden = true;
-  const ready = await artReady();
-  if (currentPanel !== "expedition" || !panel.contains(button)) return;
-  if (!ready) {
-    button.disabled = false;
-    button.innerHTML = original;
-    byId("art-error").hidden = false;
-    return;
-  }
-  closePanel(false);
+function switchScene(name) {
+  state.scene = name;
+  stage.dataset.scene = name;
+  outpost.hidden = name !== "outpost";
+  battleEl.hidden = name !== "battle";
+  outpost.inert = name !== "outpost";
+  battleEl.inert = name !== "battle";
+  if (name === "outpost") battle.stop();
+}
+
+async function launchBattle() {
+  const ready = await preloadArt();
+  if (!ready) return;
+  closePanel();
+  state.attempt += 1;
   switchScene("battle");
-  hunt.start();
-  target.focus({ preventScroll: true });
+  logEvent("expedition_start", { attempt: state.attempt });
+  battle.start(CREW_DEFS);
 }
 
-function flyReward(name, destination, { source, count = 1, done = () => {} } = {}) {
-  if (reducedMotion.matches) {
-    done();
-    return;
-  }
-  const to = destination.getBoundingClientRect();
-  const bounds = stage.getBoundingClientRect();
-  const scale = bounds.width / HarpoonHunt.width;
-  const from = source?.getBoundingClientRect();
-  const startX = from ? (from.left + from.width / 2 - bounds.left) / scale : HarpoonHunt.width / 2;
-  const startY = from ? (from.top + from.height / 2 - bounds.top) / scale : HarpoonHunt.height / 2;
-  const endX = (to.left + to.width / 2 - bounds.left) / scale;
-  const endY = (to.top + to.height / 2 - bounds.top) / scale;
-  const coins = name === "coins";
-  const duration = coins ? 610 : 720;
-  for (let index = 0; index < count; index += 1) {
-    const image = document.createElement("img");
-    const x = startX + (index - (count - 1) / 2) * 24;
-    const delay = index * 55;
-    image.src = coins ? "assets/item-coins.webp" : "assets/meat.svg";
-    image.alt = "";
-    image.classList.toggle("coin-flight", coins);
-    image.style.left = `${x}px`;
-    image.style.top = `${startY}px`;
-    image.style.setProperty("--fly-x", `${endX - x}px`);
-    image.style.setProperty("--fly-y", `${endY - startY}px`);
-    image.style.animationDuration = `${duration}ms`;
-    image.style.animationDelay = `${delay}ms`;
-    effects.append(image);
-    setTimeout(() => {
-      if (!image.isConnected) return;
-      image.remove();
-      if (index === count - 1) done();
-    }, duration + delay);
-  }
-}
-
-function winHunt() {
-  if (state.meat !== 0 || state.cooked) return;
-  state.meat = 2;
-  inspectEvent("+2 Croc Meat");
-  showPanel("success");
-  sound("loot");
-  flyReward("meat", byId("battle-stock"), { done: () => updateInventory("meat") });
-}
-
-function cook() {
-  if (currentPanel !== "kitchen" || !canCook()) return;
+function startCooking() {
+  if (!canCook()) return;
   state.cooking = true;
-  state.meat -= recipe.meat;
-  state.produce -= recipe.produce;
-  updateInventory();
+  state.meat -= RECIPE.meat;
+  state.produce -= RECIPE.produce;
+  updateUI();
   showPanel("cooking");
-  inspectEvent("Cooking");
+  logEvent("cook_start");
 
   const pan = byId("skillet-stage");
-  const progress = byId("cooking-progress");
+  const prog = byId("cooking-progress");
   const status = byId("cooking-status");
   const tip = byId("pan-tip");
+  const phases = [
+    { name: "sear", until: 1000, label: "Searing Croc Fillet…" },
+    { name: "stack", until: 2100, label: "Adding Fresh Produce & Bun…" },
+    { name: "ready", until: 2800, label: "Dish Ready!" }
+  ];
   const run = { started: performance.now(), boost: 0, landed: false, phase: 0 };
   cookingRun = run;
 
-  function tick(now) {
-    const time = now - run.started + run.boost;
-    progress.value = time;
-    if (!run.landed && time >= filletsLandAt) {
+  function step(now) {
+    const t = now - run.started + run.boost;
+    prog.value = Math.min(2800, t);
+    if (!run.landed && t >= 350) {
       run.landed = true;
       pan.classList.add("fillets-landed");
       pan.disabled = false;
-      sound("cook");
+      playSound("cook");
     }
-    while (time >= cookingPhases[run.phase].until) {
+    while (t >= phases[run.phase].until) {
       run.phase += 1;
-      const phase = cookingPhases[run.phase];
-      if (!phase) {
-        finishCook();
+      const p = phases[run.phase];
+      if (!p) {
+        cookingRun = null;
+        state.cooking = false;
+        state.cookedOnce = true;
+        state.burgers = 1;
+        saveState();
+        playSound("finish");
+        updateUI();
+        logEvent("cook_ready");
+        showPanel("kitchen");
         return;
       }
-      pan.dataset.phase = phase.name;
-      status.textContent = phase.label;
-      if (phase.name === "stack") {
-        if (document.activeElement === pan) panel.focus({ preventScroll: true });
+      pan.dataset.phase = p.name;
+      status.textContent = p.label;
+      if (p.name === "stack") {
         pan.disabled = true;
         tip.textContent = "Lettuce, tomato & toasted bun";
       } else {
-        tip.textContent = `Grilled Croc Burger · +${recipe.coins} Coins`;
-        sound("finish");
-        flyReward("coins", outpost.querySelector("[data-coins]"), {
-          source: pan.querySelector(".plated-burger"),
-          count: 3
-        });
+        tip.textContent = `Grilled Croc Burger · Ready to sell`;
       }
     }
-    requestAnimationFrame(tick);
+    requestAnimationFrame(step);
   }
-  requestAnimationFrame(tick);
+  requestAnimationFrame(step);
 }
 
-function flipFillets(pan) {
-  const run = cookingRun;
-  if (!run?.landed || run.phase !== 0 || pan.disabled || pan.classList.contains("fillets-flipped")) return;
-  const searRemaining = cookingPhases[0].until - (performance.now() - run.started);
-  run.boost = Math.max(0, Math.min(240, searRemaining - 270));
-  pan.classList.add("fillets-flipped");
-  pan.setAttribute("aria-disabled", "true");
-  byId("pan-tip").textContent = "Fillets flipped";
-  sound("cook");
-}
-
-function finishCook() {
-  cookingRun = null;
-  state.cooking = false;
-  state.cooked = true;
-  state.coins += recipe.coins;
-  session.ended = performance.now();
-  updateInventory("coins");
-  inspectEvent(`+${recipe.coins} Coins · Complete`);
-  showPanel("complete");
-}
-
-function reset() {
-  state.meat = 0;
-  state.produce = 18;
-  state.coins = 120;
-  state.cooked = false;
-  state.cooking = false;
-  effects.replaceChildren();
-  closePanel(false);
-  switchScene("outpost");
-  updateInventory();
-  outpost.querySelector(".portrait").focus({ preventScroll: true });
-  Object.assign(session, { started: performance.now(), ended: null, first: null, offPath: 0, misses: 0, events: [] });
-  if (debugEnabled) renderDebug();
-}
-
-stage.addEventListener("pointerdown", unlockAudio, { capture: true });
-
-stage.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-action]");
-  if (!button) return;
-  const action = button.dataset.action;
+function handleAction(action, btn) {
   unlockAudio();
   if (action === "debug") {
     const log = byId("debug-log");
     log.hidden = !log.hidden;
-    button.setAttribute("aria-expanded", String(!log.hidden));
+    btn.setAttribute("aria-expanded", String(!log.hidden));
     renderDebug();
     return;
   }
   if (action === "sound") {
-    settings.muted = !settings.muted;
-    unlockAudio();
-    updateSoundButtons();
-    sound("tap");
+    state.muted = !state.muted;
+    saveState();
+    playSound("tap");
+    if (currentPanel === "more") showPanel("more");
     return;
   }
-  sound("tap");
+  if (action === "toggle-auto") {
+    playSound("tap");
+    battle.setAuto(!battle.auto);
+    return;
+  }
+  if (action === "toggle-speed") {
+    playSound("tap");
+    battle.setSpeed(battle.speed === 1 ? 2 : 1);
+    return;
+  }
+  if (action === "cast-rook") {
+    battle.tryCastSkill("rook", "manual");
+    return;
+  }
+  if (action === "cast-maya") {
+    battle.tryCastSkill("maya", "manual");
+    return;
+  }
+  if (action === "slot3-info") {
+    playSound("tap");
+    showPanel("slot3Info");
+    return;
+  }
+
+  playSound("tap");
+  logEvent("ui_action", { action, panel: currentPanel });
+
   switch (action) {
     case "close":
       if (currentPanel && !panelLocked) closePanel();
       break;
-    case "hunt":
     case "dock":
-      if (state.meat >= 2 || state.cooked) showPanel("stocked");
-      else {
-        artReady();
-        showPanel("expedition");
-      }
+    case "hunt":
+    case "expedition":
+      preloadArt();
+      showPanel("expedition");
+      break;
+    case "map-node":
+      state.selectedMapNode = btn.dataset.node;
+      showPanel("map");
+      break;
+    case "view-plaza-map":
+      state.selectedMapNode = "plaza";
+      showPanel("map");
+      break;
+    case "ingredient-sources":
+      state.revealedIngredientSource = true;
+      logEvent("ingredient_sources_viewed");
+      showPanel("kitchen");
       break;
     case "sail":
-      sail(button);
+      launchBattle();
       break;
     case "leave":
-      if (hunt.wonAt === null) showPanel("retreat");
+      showPanel("retreat");
       break;
     case "retreat":
-    case "return":
-      effects.replaceChildren();
-      closePanel(false);
+    case "return-camp":
+      closePanel();
       switchScene("outpost");
-      updateInventory(action === "return" ? "meat" : undefined);
+      updateUI(action === "return-camp" ? "produce" : undefined);
+      break;
+    case "retry-battle":
+      closePanel();
+      state.attempt += 1;
+      logEvent("retry", { attempt: state.attempt });
+      battle.start(CREW_DEFS);
       break;
     case "cook":
-      cook();
+      startCooking();
       break;
     case "flip":
-      flipFillets(button);
+      if (cookingRun?.landed && cookingRun.phase === 0 && !btn.classList.contains("fillets-flipped")) {
+        cookingRun.boost = 220;
+        btn.classList.add("fillets-flipped");
+        byId("pan-tip").textContent = "Fillets flipped!";
+        playSound("cook");
+      }
+      break;
+    case "sell":
+      if (state.burgers > 0) {
+        state.burgers = 0;
+        state.soldOnce = true;
+        state.coins += RECIPE.price;
+        saveState();
+        playSound("loot");
+        logEvent("burger_sold", { coins: state.coins });
+        closePanel();
+        updateUI("coins");
+      }
+      break;
+    case "claim":
+      if (!state.chapter1Claimed && state.huntWon && state.soldOnce) {
+        state.chapter1Claimed = true;
+        state.wood += 18;
+        saveState();
+        playSound("loot");
+        logEvent("chapter1_claimed", { wood: state.wood });
+        if (currentPanel === "quests") showPanel("quests");
+        updateUI("wood");
+      }
+      break;
+    case "repair-deck":
+      if (canAffordRepair()) {
+        state.wood -= PROJECT_COST.wood;
+        state.coins -= PROJECT_COST.coins;
+        state.deckRepairStart = Date.now();
+        saveState();
+        playSound("cook");
+        logEvent("east_deck_repair_start", { wood: state.wood, coins: state.coins });
+        updateUI("wood");
+        showPanel("project");
+      }
+      break;
+    case "collect-water":
+      if (!state.purifierCollected) {
+        state.purifierCollected = true;
+        state.water += 4;
+        saveState();
+        playSound("loot");
+        logEvent("water_collected", { water: state.water });
+        updateUI("water");
+        showPanel("purifier");
+      }
+      break;
+    case "hero-detail":
+      showPanel("heroDetail", btn.dataset.hero);
       break;
     case "restart":
-      reset();
+      state = defaultState();
+      saveState();
+      closePanel();
+      switchScene("outpost");
+      updateUI();
       break;
     default:
       if (Object.hasOwn(panels, action)) showPanel(action);
   }
+}
+
+stage.addEventListener("click", (event) => {
+  const btn = event.target.closest("[data-action]");
+  if (!btn) return;
+  handleAction(btn.dataset.action, btn);
 });
 
 document.addEventListener("keydown", (event) => {
-  if (!currentPanel) return;
-  if (event.key === "Escape" && !panelLocked) {
-    event.preventDefault();
-    closePanel();
-  }
-  if (event.key === "Tab") {
-    const controls = [...panel.querySelectorAll("button:not(:disabled)")];
-    if (!controls.length) { event.preventDefault(); return; }
-    const index = controls.indexOf(document.activeElement);
-    if (index === -1 || (index === 0 && event.shiftKey) || (index === controls.length - 1 && !event.shiftKey)) {
-      event.preventDefault();
-      controls[event.shiftKey ? controls.length - 1 : 0].focus();
-    }
-  }
+  if (event.key === "Escape" && currentPanel && !panelLocked) closePanel();
 });
 
-updateSoundButtons();
-updateInventory();
+document.addEventListener("visibilitychange", () => {
+  if (state.scene === "battle") battle.pause(document.hidden || Boolean(currentPanel));
+});
+
+// 预加载完工态主城底图并监听施工倒计时
+const preloadRestored = new Image();
+preloadRestored.src = "assets/outpost-restored.webp";
+repairInterval = setInterval(checkRepairProgress, 150);
+
+updateUI();
