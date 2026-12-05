@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 174">
+ <defs>
+  <linearGradient id="bun" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#ffda82"/><stop offset=".49" stop-color="#f7a03e"/><stop offset="1" stop-color="#c56a24"/></linearGradient>
+  <linearGradient id="patty" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#a55433"/><stop offset="1" stop-color="#542521"/></linearGradient>
+  <linearGradient id="green" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#c9ed67"/><stop offset="1" stop-color="#3c9c43"/></linearGradient>
+ </defs>
+ <ellipse cx="110" cy="152" rx="92" ry="12" fill="#071c24" opacity=".65"/>
+ <path d="M28 123c14-15 148-15 164 0 10 11-1 26-16 28-40 6-92 6-132 0-15-2-25-17-16-28Z" fill="url(#bun)" stroke="#743919" stroke-width="4"/>
+ <path d="M39 137c30 8 111 9 142 0" fill="none" stroke="#ffca70" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+ <path d="M25 107c15-13 156-15 172 0 6 9 2 21-8 24-38 9-115 10-158 0-11-2-13-16-6-24Z" fill="url(#patty)" stroke="#4e2621" stroke-width="4"/>
+ <path d="m39 117 17 2m14 1 25 1m13 1 16-1m10 1 19-2m12 1 20-4" stroke="#cb7850" stroke-width="3" stroke-linecap="round" opacity=".65"/>
+ <path d="m33 100 30-10 42 4 48-8 40 12-45 19-35-12-42 11z" fill="#ffc852" stroke="#e59123" stroke-width="3" stroke-linejoin="round"/>
+ <path d="M28 92c-14 4-14 13-7 14l17-1 11 5 17-9 27 6 18-6 22 6 24-7 15 7 23-5c11 1 12-9 0-12-24-10-144-10-167 2Z" fill="url(#green)" stroke="#3f7e36" stroke-width="3"/>
+ <path d="M25 84c16-12 155-12 171 0l-1 13c-34 7-139 7-170 0Z" fill="#e65e42" stroke="#8e3429" stroke-width="3"/>
+ <path d="M21 80c0-33 40-60 88-60 49 0 90 22 90 59 0 11-35 16-88 16-52 0-90-5-90-15Z" fill="url(#bun)" stroke="#8c4722" stroke-width="4"/>
+ <path d="M39 64c15-22 50-37 84-34" fill="none" stroke="#ffe4a0" stroke-width="5" stroke-linecap="round" opacity=".67"/>
+ <g fill="#ffeab3" stroke="#d89242" stroke-width="1.5"><ellipse cx="58" cy="57" rx="6" ry="2.5" transform="rotate(-30 58 57)"/><ellipse cx="75" cy="69" rx="6" ry="2.5" transform="rotate(25 75 69)"/><ellipse cx="91" cy="46" rx="6" ry="2.5" transform="rotate(-22 91 46)"/><ellipse cx="108" cy="67" rx="6" ry="2.5" transform="rotate(-26 108 67)"/><ellipse cx="123" cy="50" rx="6" ry="2.5" transform="rotate(22 123 50)"/><ellipse cx="146" cy="67" rx="6" ry="2.5" transform="rotate(-14 146 67)"/><ellipse cx="160" cy="53" rx="6" ry="2.5" transform="rotate(27 160 53)"/><ellipse cx="177" cy="73" rx="6" ry="2.5" transform="rotate(17 177 73)"/></g>
+</svg>

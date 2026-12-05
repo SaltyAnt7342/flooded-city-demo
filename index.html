@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#071b27">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Explore a floating outpost, hunt an armored croc, and cook up a meal for the crew.">
+  <title>Flooded City</title>
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/outpost.webp" as="image">
+  <link rel="stylesheet" href="game.css">
+  <script src="battle.js" defer></script>
+  <script src="game.js" defer></script>
+</head>
+<body>
+  <svg class="definitions" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m13 5-7 7 7 7M6 12h13"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM16 9l5 6m0-6-5 6"/></symbol>
+    <symbol id="i-target" viewBox="0 0 48 48"><circle cx="24" cy="24" r="16"/><path d="M24 2v12m0 20v12M2 24h12m20 0h12"/></symbol>
+    <symbol id="i-sail" viewBox="0 0 24 24"><path d="M12 3v13m1-12 7 10h-7M10 6l-6 8h6m-7 4h18l-3 3H6z"/></symbol>
+    <symbol id="i-harpoon" viewBox="0 0 24 24"><path d="m5 19 12-12m-3 0 6-3-3 6M2 22l6-6m12-5v-7h-7"/></symbol>
+    <symbol id="i-pan" viewBox="0 0 24 24"><path d="M21 12a7 5 0 1 1-14 0 7 5 0 0 1 14 0ZM8 15l-5 5m9-8h4"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 2.8 6.8 7.2.7-5.5 4.7 1.7 7-6.2-3.7-6.2 3.7 1.7-7L2 9.5l7.2-.7Z"/></symbol>
+    <symbol id="croc-fillet" viewBox="0 0 120 65">
+      <path class="fillet-edge" d="M8 37c9-19 41-30 66-28 23 2 40 15 37 27-3 15-27 24-58 23C22 58 4 50 8 37Z" stroke="#4d2927" stroke-width="4"/>
+      <path class="fillet-face" d="M9 33C18 18 46 6 73 8c22 2 39 12 38 23-1 12-26 21-56 21C24 51 5 44 9 33Z" stroke="#653623" stroke-width="2.5"/>
+      <path d="M17 33c10-12 33-20 53-20m20 3 10 5" fill="none" stroke="#ffe0a1" stroke-opacity=".65" stroke-width="3" stroke-linecap="round"/>
+      <path d="m38 25 11 15m6-20 12 17m7-18 11 14" fill="none" stroke="#613620" stroke-opacity=".68" stroke-width="3.5" stroke-linecap="round"/>
+    </symbol>
+  </svg>
+  <template id="cooking-art">
+    <span class="skillet-art" aria-hidden="true">
+      <img class="skillet-iron" src="assets/skillet.svg" alt="">
+      <span class="embers"><i></i><i></i><i></i><i></i><i></i></span>
+      <svg class="food bun-base" viewBox="0 0 160 42">
+        <path d="M9 12C26 0 134 0 151 12c10 8 2 22-12 24-26 5-90 5-118 0C7 34 0 23 9 12Z" fill="#ecaa52" stroke="#854723" stroke-width="4"/>
+        <path d="M19 22c23 8 96 10 123 0" fill="none" stroke="#ffdb89" stroke-width="3"/>
+      </svg>
+      <span class="cut cut-one"><svg class="fillet" viewBox="0 0 120 65"><use href="#croc-fillet"/></svg></span>
+      <span class="cut cut-two"><svg class="fillet" viewBox="0 0 120 65"><use href="#croc-fillet"/></svg></span>
+      <svg class="food greens" viewBox="0 0 160 42">
+        <path d="M11 18c19-13 120-13 138 0v11c-29 9-108 11-138-2z" fill="#f47652" stroke="#9f3a2d" stroke-width="3"/>
+        <path d="M9 14C22 3 136 4 150 13l8 8-16 7-13-4-17 8-21-6-16 6-17-5-18 2-12-6-16 2L2 20z" fill="#8fcb54" stroke="#376a38" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M21 16c25-6 79-8 111 0" fill="none" stroke="#cee980" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      <svg class="food bun-top" viewBox="0 0 160 65">
+        <path d="M5 49C11 21 44 6 80 6s70 16 75 43c2 12-33 14-75 14S3 61 5 49Z" fill="#f5ac4e" stroke="#894822" stroke-width="4"/>
+        <path d="M17 41c9-15 28-25 53-29" fill="none" stroke="#ffe49e" stroke-width="4" stroke-linecap="round"/>
+        <path d="m38 31 6-3m16 12 6 3m9-17 6-2m22 10 6 3m14 4 6-2" fill="none" stroke="#fff0b3" stroke-width="4" stroke-linecap="round"/>
+      </svg>
+      <span class="oil"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="dish">
+        <span class="plate"></span>
+        <img class="plated-burger" src="assets/burger.svg" alt="">
+      </span>
+      <span class="skillet-steam"><i></i><i></i><i></i><i></i></span>
+      <span class="dish-glint"></span>
+    </span>
+  </template>
+  <main class="shell" aria-label="Flooded City">
+    <div class="phone">
+      <div class="viewport">
+        <div class="stage" id="stage" data-scene="outpost">
+          <section class="scene outpost" id="outpost" aria-label="Outpost">
+            <img class="world" src="assets/outpost.webp" alt="" draggable="false" fetchpriority="high">
+            <h1 class="sr-only">Outpost</h1>
+            <button class="hotspot portrait" type="button" data-action="profile" aria-label="Capt. Maya"></button>
+            <ul class="resources" aria-label="Resources">
+              <li><img src="assets/item-wood.webp" alt=""><span>Wood<strong>42</strong></span></li>
+              <li><img src="assets/item-produce.webp" alt=""><span>Produce<strong data-produce>18</strong></span></li>
+              <li><img src="assets/item-water.webp" alt=""><span>Water<strong>35</strong></span></li>
+              <li><img src="assets/item-coins.webp" alt=""><span>Coins<strong data-coins>120</strong></span></li>
+            </ul>
+            <button class="hotspot quest" type="button" data-action="quests" aria-label="Quests"></button>
+            <div class="utilities" aria-label="Outpost utilities">
+              <button class="hotspot settings" type="button" data-action="settings" aria-label="Settings"></button>
+              <button class="hotspot gift" type="button" data-action="gift" aria-label="Gift"></button>
+              <button class="hotspot mail" type="button" data-action="mail" aria-label="Mail"></button>
+              <button class="hotspot daily" type="button" data-action="daily" aria-label="Daily"></button>
+            </div>
+            <button class="hotspot kitchen" type="button" data-action="kitchen" aria-label="Camp Kitchen">
+              <span class="kitchen-name">Camp Kitchen</span>
+              <span class="stock"><img src="assets/meat.svg" alt="">Croc Meat: <b data-meat>0</b></span>
+            </button>
+            <button class="hotspot dock" type="button" data-action="dock" aria-label="Dock"></button>
+            <nav class="outpost-nav" aria-label="Outpost navigation">
+              <button class="hotspot nav-tile" type="button" data-action="map"><span>Map</span></button>
+              <button class="hotspot nav-tile" type="button" data-action="build"><span>Build</span></button>
+              <button class="hotspot nav-tile" type="button" data-action="bag"><span>Bag</span></button>
+              <button class="hotspot nav-tile" type="button" data-action="crew"><span>Crew</span></button>
+              <button class="hotspot nav-tile hunt-tile" type="button" data-action="hunt">
+                <span class="hunt-cover" aria-hidden="true">
+                  <svg class="hunt-target"><use href="#i-target"/></svg>
+                  <img class="hunt-croc" src="assets/hunt-croc.webp" alt="">
+                  <img class="hunt-meat" src="assets/meat.svg" alt="">
+                </span>
+                <span>Hunt</span>
+              </button>
+            </nav>
+          </section>
+
+          <section class="scene battle" id="battle" aria-label="Harpoon Hunt" hidden>
+            <canvas id="water" width="864" height="1536" aria-hidden="true"></canvas>
+            <header class="battle-hud">
+              <button class="round back" type="button" data-action="leave" aria-label="Leave hunt"><svg class="icon"><use href="#i-back"/></svg></button>
+              <div class="battle-title">Harpoon Hunt</div>
+              <button class="round sound" type="button" data-action="sound" aria-label="Unmute sound" aria-pressed="false"><svg class="icon"><use id="battle-sound" href="#i-mute"/></svg></button>
+              <div class="boss-panel">
+                <div class="boss-caption"><span>Armored Croc</span><span class="boss-value" id="boss-value">165 / 165</span></div>
+                <div class="boss-track" id="boss-track" role="progressbar" aria-label="Armored Croc health" aria-valuemin="0" aria-valuemax="165" aria-valuenow="165">
+                  <div class="boss-tail"></div><div class="boss-fill"></div>
+                </div>
+              </div>
+              <div class="battle-stock" id="battle-stock"><img src="assets/meat.svg" alt=""> <span>Croc Meat</span> <b data-meat>0</b></div>
+            </header>
+            <button class="battle-target" id="battle-target" type="button" aria-label="Aim and fire harpoon"></button>
+            <div class="battle-callout" id="battle-callout" role="status"></div>
+            <footer class="weapon" id="weapon">
+              <span class="weapon-emblem"><svg class="icon"><use href="#i-harpoon"/></svg></span>
+              <div><strong>Harpoon Launcher</strong><span id="weapon-status">Ready</span></div>
+              <span class="weapon-indicator" aria-hidden="true"></span>
+            </footer>
+          </section>
+
+          <div class="modal-layer" id="modal-layer" hidden>
+            <div class="scrim" data-action="close"></div>
+            <section class="panel" id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" tabindex="-1">
+              <div id="panel-content"></div>
+            </section>
+          </div>
+          <div class="effects" id="effects" aria-hidden="true"></div>
+          <aside class="debug" id="debug" aria-label="Session debug" hidden>
+            <div class="debug-log" id="debug-log" hidden></div>
+            <button type="button" data-action="debug" aria-expanded="false" id="debug-toggle"></button>
+          </aside>
+        </div>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
